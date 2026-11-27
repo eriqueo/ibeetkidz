@@ -11,6 +11,10 @@
 // must earn its keep.
 
 import type { CarType } from "../core/types.ts";
+import workshopInteriorUrl from "../assets/scenes-v2/workshop-interior-clean.png?url";
+import yardUrl from "../assets/scenes-v2/yard-scene-clean-v2.png?url";
+import trackUrl from "../assets/scenes-v2/track-scene-clean-v2.png?url";
+import mapUrl from "../assets/scenes-v2/map-scene-clean.png?url";
 
 export interface ImageAsset {
   readonly key: string;
@@ -72,19 +76,19 @@ export const SCENE_BG_V2 = {
   // AR-016 layered interior: brick arches + rails, NO car (the car is a sprite).
   workshopInterior: {
     key: "bg-workshop-interior",
-    url: new URL("../assets/scenes-v2/workshop-interior-clean.png", import.meta.url).href,
+    url: workshopInteriorUrl,
   },
   yard: {
     key: "bg-yard-v2",
-    url: new URL("../assets/scenes-v2/yard-scene-clean-v2.png", import.meta.url).href,
+    url: yardUrl,
   },
   track: {
     key: "bg-track-v2",
-    url: new URL("../assets/scenes-v2/track-scene-clean-v2.png", import.meta.url).href,
+    url: trackUrl,
   },
   map: {
     key: "bg-map-v2",
-    url: new URL("../assets/scenes-v2/map-scene-clean.png", import.meta.url).href,
+    url: mapUrl,
   },
 } as const satisfies Record<string, ImageAsset>;
 // WorkshopScene loads only `workshopInterior`; superseded full-scene plates are

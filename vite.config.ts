@@ -5,6 +5,7 @@ import { fileURLToPath, URL } from "node:url";
 import { ibkMapWriter } from "./vite-plugins/ibk-map-writer.ts";
 import { devCompression } from "./vite-plugins/dev-compression.ts";
 import { pwaRuntimeAssets } from "./vite-plugins/pwa-runtime-assets.ts";
+import { runtimeArtwork } from "./vite-plugins/runtime-artwork.ts";
 
 // Dual-base build, mirroring the kidpix pattern:
 //   `vite build`            -> dist/      base "/"        (local / release tarball)
@@ -18,6 +19,7 @@ export default defineConfig(({ mode }) => {
     // `devCompression` (also serve-only) gzips the dev server's responses for
     // the tailnet preview; see the file for why.
     plugins: [
+      runtimeArtwork(),
       devCompression(),
       react(),
       ibkMapWriter(),

@@ -103,7 +103,7 @@ function isBrowserNoise(pathname: string): boolean {
 
 /** A request only TrackScene's loaders make — authoritative navigation proof. */
 function isTrackLoaderRequest(url: string): boolean {
-  return /\/assets\/spritesheets\/(?:train|tarp|smoke|signal|ui-atlas)(?:-[0-9]+)?\.(?:json|png)$/.test(
+  return /\/assets\/spritesheets\/(?:train|tarp|smoke|signal|ui-atlas)(?:-[0-9]+)?\.(?:json|png|webp)$/.test(
     new URL(url).pathname,
   );
 }
@@ -229,9 +229,9 @@ async function driveToTrack(page: Page, url: string, obs: Observation): Promise<
   // so they are judged over the whole run; the Track's own sprite sheets
   // (above) are what prove the tap navigated.
   const uiAtlasRequests = (): string[] =>
-    obs.requests.filter((u) => /\/ui-atlas(?:-\d+)?\.(?:json|png)$/.test(new URL(u).pathname));
+    obs.requests.filter((u) => /\/ui-atlas(?:-\d+)?\.(?:json|png|webp)$/.test(new URL(u).pathname));
   await expect
-    .poll(() => uiAtlasRequests().some((u) => /\/ui-atlas-\d+\.png$/.test(u)), {
+    .poll(() => uiAtlasRequests().some((u) => /\/ui-atlas-\d+\.webp$/.test(u)), {
       timeout: 20_000,
       message: "the chrome multiatlas pages were never requested, on the Map or the Track.",
     })
@@ -268,7 +268,7 @@ function assertLoadersActuallyRan(sceneRequests: string[]): void {
   // (Phaser's `path` argument — the subtler half of the same bug class).
   expect(names, "TrackScene must have requested the chrome multiatlas").toContain("ui-atlas.json");
   expect(
-    names.filter((n) => /^ui-atlas-\d+\.png$/.test(n)).length,
+    names.filter((n) => /^ui-atlas-\d+\.webp$/.test(n)).length,
     "the multiatlas pages must have been requested (they exercise Phaser's `path` argument)",
   ).toBeGreaterThan(0);
 }

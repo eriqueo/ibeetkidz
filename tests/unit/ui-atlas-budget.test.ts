@@ -7,10 +7,12 @@ import policy from "../../scripts/ui-atlas-policy.json";
 describe("shipped UI texture resources", () => {
   it("fits the decoded budget, including atlas padding", () => {
     const bytes = atlas.textures.reduce((total, texture) => {
-      // Read the actual PNG IHDR: a small download is not a small GPU texture.
-      const png = readFileSync(`public/assets/spritesheets/${texture.image}`);
-      const width = png.readUInt32BE(16);
-      const height = png.readUInt32BE(20);
+      const page = readFileSync(`public/assets/spritesheets/${texture.image}`);
+      expect(page.toString("ascii", 8, 16)).toBe("WEBPVP8L");
+      // Lossless WebP packs width-1 and height-1 into consecutive 14-bit fields.
+      const dimensions = page.readUInt32LE(21);
+      const width = (dimensions & 0x3fff) + 1;
+      const height = ((dimensions >>> 14) & 0x3fff) + 1;
       expect(texture.size).toEqual({ w: width, h: height });
       expect(width).toBeLessThanOrEqual(policy.pageSize);
       expect(height).toBeLessThanOrEqual(policy.pageSize);

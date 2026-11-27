@@ -129,7 +129,7 @@ async function bootPagesTrack(page: Page, appUrl: string, trainCars = 1): Promis
   await page.waitForLoadState("networkidle");
 
   const trackLoaded = page.waitForResponse(
-    (response) => /\/assets\/sky-[^/]+\.png$/.test(new URL(response.url()).pathname),
+    (response) => /\/assets\/sky-[^/]+\.(?:png|webp)$/.test(new URL(response.url()).pathname),
     { timeout: 20_000 },
   );
   await tapMapLandmark(page, "track");
@@ -417,7 +417,7 @@ test("the Pages Track produces reviewable release evidence", async ({ page }, te
 
   await tapDesignPoint(page, SEEDED_CAR_TAP.x, SEEDED_CAR_TAP.y);
   const workshopLoaded = page.waitForResponse(
-    (response) => /\/assets\/workshop-interior-clean-[^/]+\.png$/.test(
+    (response) => /\/assets\/workshop-interior-clean-[^/]+\.(?:png|webp)$/.test(
       new URL(response.url()).pathname,
     ),
     { timeout: 15_000 },

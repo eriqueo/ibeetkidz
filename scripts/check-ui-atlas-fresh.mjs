@@ -8,15 +8,15 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { PNG } from "pngjs";
+import sharp from "sharp";
 
 function atlasPages(dir) {
   return readdirSync(dir)
-    .filter((name) => /^ui-atlas-\d+\.png$/.test(name))
+    .filter((name) => /^ui-atlas-\d+\.(?:webp|png)$/.test(name))
     .sort((left, right) => left.localeCompare(right));
 }
 
-export function compareAtlasDirectories(generatedDir, committedDir) {
+export async function compareAtlasDirectories(generatedDir, committedDir) {
   const generatedJson = readFileSync(join(generatedDir, "ui-atlas.json"));
   const committedJson = readFileSync(join(committedDir, "ui-atlas.json"));
   if (!generatedJson.equals(committedJson)) {
@@ -33,20 +33,21 @@ export function compareAtlasDirectories(generatedDir, committedDir) {
   }
 
   for (const name of generatedPages) {
-    const generated = PNG.sync.read(readFileSync(join(generatedDir, name)));
-    const committed = PNG.sync.read(readFileSync(join(committedDir, name)));
-    const generatedModel = `${generated.width}x${generated.height}/${generated.colorType}/${generated.depth}`;
-    const committedModel = `${committed.width}x${committed.height}/${committed.colorType}/${committed.depth}`;
+    const [generated, committed] = await Promise.all([generatedDir, committedDir].map(
+      (dir) => sharp(join(dir, name)).raw().toBuffer({ resolveWithObject: true }),
+    ));
+    const generatedModel = JSON.stringify(generated.info);
+    const committedModel = JSON.stringify(committed.info);
     if (generatedModel !== committedModel) {
       throw new Error(`${name} dimensions or color model differ: ${generatedModel} != ${committedModel}`);
     }
-    if (!Buffer.from(generated.data).equals(Buffer.from(committed.data))) {
+    if (!generated.data.equals(committed.data)) {
       throw new Error(`${name} decoded pixels differ from the generator output`);
     }
   }
 }
 
-export function checkUiAtlas({
+export async function checkUiAtlas({
   builder = "scripts/build_ui_atlas.py",
   committedDir = "public/assets/spritesheets",
 } = {}) {
@@ -62,7 +63,7 @@ export function checkUiAtlas({
         `ui-atlas generator failed (${result.status ?? "signal"}):\n${result.stderr || result.stdout}`,
       );
     }
-    compareAtlasDirectories(generatedDir, committedDir);
+    await compareAtlasDirectories(generatedDir, committedDir);
   } finally {
     rmSync(generatedDir, { recursive: true, force: true });
   }
@@ -71,8 +72,8 @@ export function checkUiAtlas({
 const invokedPath = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).href : "";
 if (invokedPath === import.meta.url) {
   try {
-    checkUiAtlas();
-    console.log("ok: committed ui atlas matches generated JSON and decoded PNG pixels");
+    await checkUiAtlas();
+    console.log("ok: committed ui atlas matches generated JSON and decoded pixels");
   } catch (error) {
     console.error(`::error::${error instanceof Error ? error.message : String(error)}`);
     console.error("regenerate with: python3 scripts/build_ui_atlas.py");

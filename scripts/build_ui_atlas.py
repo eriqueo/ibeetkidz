@@ -4,7 +4,7 @@ Phaser multiatlas so scenes reuse packed pages instead of loading each sprite
 separately. Page size and decoded budget live in ui-atlas-policy.json.
 Packing preserves source resolution and post-wash RGBA pixels.
 
-Output: public/assets/spritesheets/ui-atlas.json (+ ui-atlas-<n>.png pages).
+Output: public/assets/spritesheets/ui-atlas.json (+ ui-atlas-<n>.webp pages).
 Frame names = file stems (btn-play-idle, inst-drums-hover, …), identical to
 the old standalone texture keys, so UI_SPRITES state maps don't change.
 Re-run after adding/updating any sprite in src/assets/sprites/.
@@ -181,7 +181,7 @@ def main(out_dir: str = OUT_DIR) -> None:
         raise ValueError(f"UI atlas needs {decoded_bytes} decoded bytes; "
                          f"budget is {POLICY['maxDecodedBytes']}. Improve packing or split residency; do not reduce art detail.")
     os.makedirs(out_dir, exist_ok=True)
-    for old in glob.glob(f"{out_dir}/ui-atlas-*.png"):
+    for old in glob.glob(f"{out_dir}/ui-atlas-*.png") + glob.glob(f"{out_dir}/ui-atlas-*.webp"):
         os.remove(old)
     textures = []
     total = 0
@@ -189,8 +189,8 @@ def main(out_dir: str = OUT_DIR) -> None:
         # Crop unused rows AND columns. PNG compression does not save GPU memory.
         used_w, used_h = sizes[pi]
         img = page.crop((0, 0, used_w, used_h))
-        fname = f"ui-atlas-{pi}.png"
-        img.save(f"{out_dir}/{fname}", optimize=True)
+        fname = f"ui-atlas-{pi}.webp"
+        img.save(f"{out_dir}/{fname}", lossless=True, exact=True, method=6)
         total += os.path.getsize(f"{out_dir}/{fname}")
         textures.append({
             "image": fname,

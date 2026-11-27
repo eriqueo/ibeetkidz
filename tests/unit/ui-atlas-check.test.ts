@@ -76,41 +76,41 @@ function writeAtlas(
 }
 
 describe("UI-atlas semantic freshness checker", () => {
-  it("accepts different PNG encodings with identical color model and pixels", () => {
+  it("accepts different PNG encodings with identical color model and pixels", async () => {
     const dirs = fixtureDirs();
     writeAtlas(dirs.generated, [10, 20, 30, 255], { deflateLevel: 0 });
     writeAtlas(dirs.committed, [10, 20, 30, 255], { deflateLevel: 9 });
 
-    expect(() => compareAtlasDirectories(dirs.generated, dirs.committed)).not.toThrow();
+    await expect(compareAtlasDirectories(dirs.generated, dirs.committed)).resolves.toBeUndefined();
   });
 
-  it("rejects a decoded-pixel mismatch", () => {
+  it("rejects a decoded-pixel mismatch", async () => {
     const dirs = fixtureDirs();
     writeAtlas(dirs.generated, [10, 20, 30, 255]);
     writeAtlas(dirs.committed, [11, 20, 30, 255]);
 
-    expect(() => compareAtlasDirectories(dirs.generated, dirs.committed)).toThrow(
+    await expect(compareAtlasDirectories(dirs.generated, dirs.committed)).rejects.toThrow(
       "ui-atlas-0.png decoded pixels differ",
     );
   });
 
-  it("rejects deterministic JSON drift", () => {
+  it("rejects deterministic JSON drift", async () => {
     const dirs = fixtureDirs();
     writeAtlas(dirs.generated, [10, 20, 30, 255]);
     writeAtlas(dirs.committed, [10, 20, 30, 255], { json: "{\"textures\":[1]}\n" });
 
-    expect(() => compareAtlasDirectories(dirs.generated, dirs.committed)).toThrow(
+    await expect(compareAtlasDirectories(dirs.generated, dirs.committed)).rejects.toThrow(
       "ui-atlas.json differs",
     );
   });
 
-  it("rejects an extra committed atlas page", () => {
+  it("rejects an extra committed atlas page", async () => {
     const dirs = fixtureDirs();
     writeAtlas(dirs.generated, [10, 20, 30, 255]);
     writeAtlas(dirs.committed, [10, 20, 30, 255]);
     writeFileSync(join(dirs.committed, "ui-atlas-1.png"), png([10, 20, 30, 255], 6));
 
-    expect(() => compareAtlasDirectories(dirs.generated, dirs.committed)).toThrow(
+    await expect(compareAtlasDirectories(dirs.generated, dirs.committed)).rejects.toThrow(
       "ui-atlas page set differs",
     );
   });

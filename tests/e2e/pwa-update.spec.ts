@@ -93,7 +93,7 @@ test("legacy migration and later staged updates avoid mixed releases", async ({ 
   await expect(page.locator("canvas").first()).toBeVisible();
   await page.waitForLoadState("networkidle");
   const trackLoaded = page.waitForResponse(
-    (response) => /\/assets\/sky-[^/]+\.png$/.test(new URL(response.url()).pathname),
+    (response) => /\/assets\/sky-[^/]+\.(?:png|webp)$/.test(new URL(response.url()).pathname),
     { timeout: 20_000 },
   );
   await tapMapLandmark(page, "track");
