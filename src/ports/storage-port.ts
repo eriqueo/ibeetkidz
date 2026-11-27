@@ -128,12 +128,14 @@ export interface ReachableProjects {
  */
 export function reachableBlobIds(
   reachable: ReachableProjects,
+  savedProjects: readonly Project[] = [],
 ): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const project of [
     reachable.present,
     ...reachable.past,
     ...reachable.future,
+    ...savedProjects,
   ]) {
     for (const clip of Object.values(project.clips)) {
       if (clip.source.kind === "recording") ids.add(clip.source.bufferId);

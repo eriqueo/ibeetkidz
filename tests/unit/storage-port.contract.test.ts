@@ -176,11 +176,15 @@ class MemoryStoragePort implements StoragePort {
     };
     this.indexText = JSON.stringify(index);
 
-    if (reachable) {
-      const retained = new Set(reachableBlobIds(reachable));
-      for (const clip of Object.values(project.clips)) {
-        if (clip.source.kind === "recording") retained.add(clip.source.bufferId);
+    if (reachable && read.ok) {
+      const saved = [project];
+      for (const id of Object.keys(index)) {
+        if (id === project.id) continue;
+        const other = await this.loadProject(id).catch(() => null);
+        if (!other) return;
+        saved.push(other);
       }
+      const retained = reachableBlobIds(reachable, saved);
       for (const id of [...this.blobs.keys()]) {
         if (!retained.has(id)) this.blobs.delete(id);
       }
@@ -437,6 +441,14 @@ function storagePortContract(
       const history = initHistory(emptyProject("p1"));
       await port.saveProject(history.present, history);
       expect(await port.getBlob("buf-orphan")).toBeNull();
+    });
+
+    it("keeps a different saved train's audio when collecting after an edit", async () => {
+      await port.putBlob("first-take", blobOf("first train"));
+      await port.saveProject(withRecording(emptyProject("first"), recordingClip("c1", "first-take")));
+      const second = initHistory(emptyProject("second"));
+      await port.saveProject(second.present, second);
+      expect(await port.getBlob("first-take")).not.toBeNull();
     });
 
     it("keeps a recording the project being saved still uses", async () => {

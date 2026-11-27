@@ -237,13 +237,17 @@ export class LocalStoragePort implements StoragePort {
     // opt-in (see the retention rule on the port). `project`'s own blobs are
     // unioned in so the thing we just saved can never collect its own audio,
     // even if a caller hands us a mismatched history.
-    if (reachable) {
-      const retained = new Set(reachableBlobIds(reachable));
-      for (const clip of Object.values(project.clips)) {
-        if (clip.source.kind === "recording") retained.add(clip.source.bufferId);
+    if (reachable && read.ok) {
+      const saved = [project];
+      for (const [id, entry] of Object.entries(idx)) {
+        if (id === project.id) continue;
+        const sibling = parseSave(entry.json);
+        // A newer or unreadable train may still own audio in this shared store.
+        if (!sibling.ok) return;
+        saved.push(sibling.value);
       }
       try {
-        await collectBlobs(retained);
+        await collectBlobs(reachableBlobIds(reachable, saved));
       } catch {
         // Bare on purpose: the save SUCCEEDED. Failing it now because a stale
         // blob couldn't be swept would report a loss that didn't happen and
