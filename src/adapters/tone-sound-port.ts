@@ -339,6 +339,8 @@ export class ToneSoundPort implements SoundPort {
   private perfBus?: MediaStreamAudioDestinationNode | undefined;
   private perfTap?: StreamTap | undefined;
   private bufferSeq = 0;
+  // Saved takes share the device's blob store across projects, tabs and reloads.
+  private readonly recordingSession = crypto.getRandomValues(new Uint32Array(4)).join("-");
   private builtinsLoaded = false;
   private keepAliveBound = false;
   /** Bumped on every clearScheduled so an in-flight async (re)schedule whose
@@ -805,7 +807,7 @@ export class ToneSoundPort implements SoundPort {
     this.micTake = undefined;
     if (blob.size === 0) throw new NoMicError(); // a zero-length take (instant release)
     const audioBuf = await this.decodeRecording(blob);
-    const id = `rec-${this.bufferSeq++}`;
+    const id = `rec-${this.recordingSession}-${this.bufferSeq++}`;
     this.buffers.set(id, audioBuf);
     this.recordingBlobs.set(id, blob);
     return id;
@@ -901,19 +903,36 @@ export class ToneSoundPort implements SoundPort {
     // A bus the live theremin voices feed (see thereminOn), tapped raw → WAV.
     // A voice already playing won't be connected; thereminOn wires up voices
     // started after this point (the kid presses Record, then drags to play).
-    this.perfBus = this.ctx.createMediaStreamDestination();
-    this.perfTap = await this.openStreamTap(this.perfBus.stream);
-    this.perfTap.start();
+    if (this.perfBus) return;
+    const bus = this.ctx.createMediaStreamDestination();
+    this.perfBus = bus;
+    try {
+      const tap = await this.openStreamTap(bus.stream);
+      if (this.perfBus !== bus) {
+        tap.dispose();
+        return;
+      }
+      this.perfTap = tap;
+      tap.start();
+    } catch (error) {
+      if (this.perfBus === bus) this.cancelPerformanceRecording();
+      throw error;
+    }
+  }
+
+  cancelPerformanceRecording(): void {
+    this.perfTap?.dispose();
+    this.perfBus?.stream.getTracks().forEach((track) => track.stop());
+    this.perfTap = undefined;
+    this.perfBus = undefined;
   }
 
   async stopPerformanceRecording(): Promise<BufferId> {
     const tap = this.perfTap;
     const bus = this.perfBus;
-    this.perfTap = undefined;
-    this.perfBus = undefined;
     if (!tap || !bus) throw new NoMicError();
     const { left, right } = tap.stop();
-    tap.dispose();
+    this.cancelPerformanceRecording();
     const blob = encodeWav({
       numberOfChannels: 2,
       length: left.length,
@@ -921,7 +940,7 @@ export class ToneSoundPort implements SoundPort {
       getChannelData: (c) => (c === 0 ? left : right),
     });
     const audioBuf = await this.decodeRecording(blob);
-    const id = `perf-${this.bufferSeq++}`;
+    const id = `perf-${this.recordingSession}-${this.bufferSeq++}`;
     this.buffers.set(id, audioBuf);
     this.recordingBlobs.set(id, blob);
     return id;

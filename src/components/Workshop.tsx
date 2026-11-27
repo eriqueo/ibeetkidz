@@ -86,7 +86,8 @@ export const Workshop: FC = () => {
   const voiceClipRef = useRef(voiceClipId); voiceClipRef.current = voiceClipId;
   const keysClipRef = useRef(keysClipId); keysClipRef.current = keysClipId;
   const magicClipRef = useRef(magicClipId); magicClipRef.current = magicClipId;
-  const magicRecRef = useRef(magicRecording); magicRecRef.current = magicRecording;
+  const magicPhase = useRef<RecPhase>("idle");
+  const magicGeneration = useRef(0);
   const editMelodyRef = useRef(editMelodyId); editMelodyRef.current = editMelodyId;
   const voicePhase = useRef<RecPhase>("idle");
   const keysPhase = useRef<RecPhase>("idle");
@@ -278,7 +279,16 @@ export const Workshop: FC = () => {
   // Open/close the Phaser tool panel; release the theremin whenever a tool closes.
   useEffect(() => {
     sceneRef.current?.setActiveTool(openTool);
-    return () => { sound.thereminOff(); };
+    return () => {
+      sound.thereminOff();
+      if (openTool === "theremin-xy") {
+        magicGeneration.current++;
+        magicPhase.current = "idle";
+        sound.cancelPerformanceRecording();
+        setMagicRecording(false);
+        setMagicStatus("Drag your finger to play! ✨");
+      }
+    };
   }, [openTool, sound]);
 
   // Build this car's voices while the kid is still looking at it, so the
@@ -678,12 +688,24 @@ export const Workshop: FC = () => {
     };
     const onMagicWave = (wave: ThereminWave): void => sound.setThereminWaveform(wave);
     const onMagicRecord = async (): Promise<void> => {
-      if (!magicRecRef.current) {
-        await sound.startPerformanceRecording();
-        setMagicRecording(true);
-        setMagicStatus("Recording… drag to play, then Stop! ✨");
+      const generation = magicGeneration.current;
+      if (magicPhase.current === "idle") {
+        magicPhase.current = "opening";
+        try {
+          await sound.startPerformanceRecording();
+          if (generation !== magicGeneration.current) return;
+          magicPhase.current = "recording";
+          setMagicRecording(true);
+          setMagicStatus("Recording… drag to play, then Stop! ✨");
+        } catch {
+          if (generation !== magicGeneration.current) return;
+          magicPhase.current = "idle";
+          setMagicStatus("Couldn’t start recording. Try again!");
+        }
         return;
       }
+      if (magicPhase.current !== "recording") return;
+      magicPhase.current = "stopping";
       setMagicRecording(false);
       sound.thereminOff();
       try {
@@ -695,6 +717,8 @@ export const Workshop: FC = () => {
         setMagicStatus("Nice! Send it to the car, or play more. ✨");
       } catch {
         setMagicStatus("Nothing captured — try again! ✨");
+      } finally {
+        if (generation === magicGeneration.current) magicPhase.current = "idle";
       }
     };
     const onMagicSend = (): void => {

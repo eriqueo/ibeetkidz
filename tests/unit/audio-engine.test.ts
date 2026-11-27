@@ -87,6 +87,7 @@ class FakeSoundPort implements SoundPort {
   }
   cancelRecording(): void {}
   async startPerformanceRecording(): Promise<void> {}
+  cancelPerformanceRecording(): void {}
   async stopPerformanceRecording(): Promise<string> {
     return "b";
   }

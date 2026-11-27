@@ -67,6 +67,7 @@ export interface SoundPort {
    *  this records the synthesized voice, so it always works. */
   startPerformanceRecording(): Promise<void>;
   stopPerformanceRecording(): Promise<BufferId>;
+  cancelPerformanceRecording(): void;
 
   /** Bake an effect chain onto a source buffer, returning a new baked BufferId
    *  (render-once model). */

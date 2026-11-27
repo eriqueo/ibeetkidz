@@ -396,6 +396,27 @@ test("Sound Pads: refuses to add a lane the chalkboard cannot show", async ({ pa
   expect(crashes, crashes.join(" | ")).toEqual([]);
 });
 
+test("closing a recording Magic Pad releases its capture track", async ({ page }) => {
+  await openWorkshop(page);
+  const tracks = await page.evaluateHandle(() => {
+    const opened: MediaStreamTrack[] = [];
+    const prototype = AudioContext.prototype;
+    const create = prototype.createMediaStreamDestination;
+    prototype.createMediaStreamDestination = function () {
+      const bus = create.call(this);
+      opened.push(...bus.stream.getTracks());
+      return bus;
+    };
+    return opened;
+  });
+  await emit(page, "workshop-open-tool", "theremin-xy");
+  await expect.poll(() => activeTool(page)).toBe("theremin-xy");
+  await emit(page, "tool-magic-record");
+  await expect.poll(() => tracks.evaluate((list) => list.at(-1)?.readyState)).toBe("live");
+  await emit(page, "tool-closed");
+  await expect.poll(() => tracks.evaluate((list) => list.at(-1)?.readyState)).toBe("ended");
+});
+
 test("Sound Pads and the Magic Pad reach the speakers", async ({ page }) => {
   // Local-only, like `audio-output.spec.ts`. The pads' STATE outcome is covered
   // by the two tests above and runs everywhere; what is left here is the half

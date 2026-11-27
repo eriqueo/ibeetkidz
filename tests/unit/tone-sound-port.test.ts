@@ -482,6 +482,22 @@ describe("ToneSoundPort recording cap", () => {
     expect(tracks[0]?.stopped).toBe(true); // the mic is released, not left open
   });
 
+  it("keeps the original take when recording again after reopening a saved train", async () => {
+    const first = await bootedPort();
+    await first.startRecording();
+    await vi.advanceTimersByTimeAsync(300);
+    const originalId = await settle(first.stopRecording());
+    const original = first.getRecordingBlob(originalId)!;
+
+    const reopened = await bootedPort();
+    await reopened.rehydrate(originalId, original);
+    await reopened.startRecording();
+    await vi.advanceTimersByTimeAsync(500);
+    const newId = await settle(reopened.stopRecording());
+    expect(newId).not.toBe(originalId);
+    expect(reopened.getRecordingBlob(originalId)).toBe(original);
+  });
+
   it("hands the capped take back when the finger finally lifts", async () => {
     const port = await bootedPort();
     await port.startRecording();
