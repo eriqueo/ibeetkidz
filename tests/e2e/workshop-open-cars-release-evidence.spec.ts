@@ -46,21 +46,36 @@ function savedWorkshopProject(carType: RequestedCar, crewed: boolean): string {
 }
 
 async function bootWorkshop(page: Page, carType: RequestedCar, crewed: boolean, appUrl: string): Promise<void> {
-  await page.addInitScript(
+  await page.goto(appUrl);
+  await page.evaluate(
     ({ key, value }) => localStorage.setItem(key, value),
     { key: PROJECTS_KEY, value: savedWorkshopProject(carType, crewed) },
   );
-  await page.goto(appUrl);
   await page.getByRole("button", { name: /tap to start/i }).click({ force: true });
   await expect(page.locator("canvas").first()).toBeVisible();
   await page.waitForLoadState("networkidle");
-  await tapMapLandmark(page, "workshop");
-  await page.waitForTimeout(900);
+  await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).pathname.includes(`/car-open-${carType}-front-`) && response.ok()),
+    tapMapLandmark(page, "workshop"),
+  ]);
 }
 
 async function screenshot(page: Page, testInfo: TestInfo, name: string): Promise<Uint8Array> {
   const file = testInfo.outputPath(`${name}.png`);
-  const bytes = await page.locator("canvas").first().screenshot({ path: file, animations: "allow" });
+  // A busy software renderer can have the texture in its cache while the
+  // canvas still holds the solid loading frame. Capture the painted frame.
+  const canvas = page.locator("canvas").first();
+  let bytes!: Awaited<ReturnType<typeof canvas.screenshot>>;
+  await expect.poll(async () => {
+    bytes = await canvas.screenshot({ path: file, animations: "allow" });
+    const image = PNG.sync.read(bytes);
+    const colors = new Set<number>();
+    for (let offset = 0; offset < image.data.length; offset += 4096) {
+      colors.add(image.data.readUInt32BE(offset));
+      if (colors.size >= 32) return true;
+    }
+    return false;
+  }, { timeout: 20_000 }).toBe(true);
   const decoded = PNG.sync.read(bytes) as { width: number; height: number; data: Uint8Array };
   expect({ width: decoded.width, height: decoded.height }, `${name} must show the 2560×1440 game canvas`).toEqual({ width: 2560, height: 1440 });
   let neonGreen = 0;
@@ -81,7 +96,7 @@ async function captureState(page: Page, testInfo: TestInfo, carType: RequestedCa
 // Four real Pages-artifact assemblies. The same production compositor draws
 // base → riders → front; no art-only composite or dev scene bridge is involved.
 test("Pages Workshop proves the open flatcar and tanker foreground with empty and three-character crews", async ({ page }, testInfo) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   const appUrl = testInfo.project.metadata.pwaOrigin;
   if (typeof appUrl !== "string") throw new Error("Playwright Pages origin is not configured");
 
