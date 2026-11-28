@@ -88,7 +88,7 @@ import { bpmAtX, xForBpm, type SliderRail } from "../speed-slider.ts";
 import { SendSongPanel, type SendUiState } from "../send-panel.ts";
 import { trackCarActionChoices, type TrackCarActionKind } from "../track-car-actions.ts";
 import { openCarChooser } from "../car-chooser.ts";
-import { CAR_BODY_RAIL_TOP, GROUND_RAIL_TOP, LOCO_RAIL_TOP, crewLayout } from "../track-car-art.ts";
+import { CAR_BODY_RAIL_TOP, CAR_CREW_GEOMETRY, GROUND_RAIL_TOP, LOCO_RAIL_TOP, crewLayout } from "../track-car-art.ts";
 
 /**
  * Real art, if any has been delivered. Vite resolves this at build time, so an
@@ -2349,142 +2349,48 @@ export class TrackV3Scene extends Phaser.Scene {
     for (let i = needed; i < this.slots.length; i++) this.slots[i]!.hide();
   }
 
-  /** The car's crew rides INSIDE the car, not on top of it (Eric, 2026-08-12).
-   *
-   *  The mechanism is GAME_FEEL Law 3 — an actor passes BEHIND something: the
-   *  riders are inserted at the BOTTOM of the slot's container, so the car
-   *  body occludes their lower halves and only head-and-shoulders rise above
-   *  the near wall. On a boxcar or hopper that reads as standing in the car;
-   *  on a tanker, as riding behind the tank; on a flatcar (a low body) most of
-   *  the character shows, standing on the deck. As children of the container
-   *  they inherit its pose (climbs, tilts, bob) for free.
-   *
-   *  Art seam (AR-046): a dropped `track3/ride-<station>-<carType>.png` wins
-   *  over `track3/ride-<station>.png`, which wins over the atlas shelf sprite —
-   *  per-car integrated poses land file by file with no code change, the same
-   *  contract every other track3 slot uses. Rebuilt only when the crew set or
-   *  the body art changes, never per frame. */
-  /** Where a rider peeks out of each body, in CANVAS px from the art's top —
-   *  measured off the delivered `track3/car-*.png`, not eyeballed: the
-   *  boxcar's roofline, the hopper's open rim, the tanker's barrel top, the
-   *  flatcar's deck lip. The car canvas bottom sits on the railhead at scale
-   *  1, so container-space y of the line is `-(canvasH - PEEK_Y)`. */
-  private static readonly PEEK_Y: Readonly<Record<CarType, number>> = {
-    boxcar: 8,
-    hopper: 14,
-    tanker: 30,
-    flatcar: 10,
-  };
-
-  /** The opaque bounds of a rider texture, in its own pixels. Read once per
-   *  texture (at most one entry per delivered `ride-*` file) off a scratch
-   *  canvas — the files are 120 px, so this is a few thousand samples, on a
-   *  crew change and never per frame. */
-  private readonly paintedBoxes = new Map<string, Phaser.Geom.Rectangle>();
-
-  private paintedBox(key: string): Phaser.Geom.Rectangle {
-    const known = this.paintedBoxes.get(key);
-    if (known) return known;
-    const source = this.textures.get(key).getSourceImage() as CanvasImageSource & {
-      width: number;
-      height: number;
-    };
-    const { width, height } = source;
-    let box = new Phaser.Geom.Rectangle(0, 0, width, height);
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (ctx) {
-      ctx.drawImage(source, 0, 0);
-      const alpha = ctx.getImageData(0, 0, width, height).data;
-      let x0 = width, y0 = height, x1 = -1, y1 = -1;
-      for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-          if ((alpha[(y * width + x) * 4 + 3] ?? 0) <= 20) continue;
-          if (x < x0) x0 = x;
-          if (x > x1) x1 = x;
-          if (y < y0) y0 = y;
-          if (y > y1) y1 = y;
-        }
-      }
-      if (x1 >= x0) box = new Phaser.Geom.Rectangle(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
-    }
-    this.paintedBoxes.set(key, box);
-    return box;
-  }
-
+  /** The car's crew rides behind/inside the car body (GAME_FEEL Law 3):
+   *  riders are inserted at the bottom of the slot's container so the car's
+   *  measured occluding rim (`CAR_CREW_GEOMETRY[carType]`) naturally overlaps
+   *  the bottom `tuckPx` of each 120×120 rider sprite, while `crewLayout`
+   *  keeps every passenger strictly inside `safeSpan` with zero overhang.
+   *  As children of the slot container they inherit climb, tilt, and bob. */
   private drawCrew(s: SlotView, car: V3Car): void {
-    const key = car.muted ? "covered" : `${car.crew.join("|")}@${s.body.texture.key}`;
+    const key = car.muted ? "covered" : `${car.crew.join("|")}@${car.carType}`;
     if (key === s.crewDrawn) return;
     s.crewDrawn = key;
     s.riderImgs.forEach((img) => img.destroy());
     s.riderImgs = [];
     if (car.muted) return;
-    const peekLineY = -(s.body.height - (TrackV3Scene.PEEK_Y[car.carType] ?? 10));
-    // One world size for every rider on every car — the crew are the same
-    // creatures wherever they ride; only how much the wall hides varies.
-    const SLOT_H = 116;
-    const n = car.crew.length;
-    // Every rider gets its own share of the roof. The pitch was a fixed 72 px
-    // with ~93 px characters, so two fitted and a fourth stood in front of the
-    // third — a car with four instruments showed two and a half creatures.
-    const { pitch, slotW } = crewLayout(n, CAR_W);
-    const SLOT_W = slotW;
+
+    const geom = CAR_CREW_GEOMETRY[car.carType];
+    const { pitch, slotW } = crewLayout(car.crew.length, geom.safeSpan);
+    const anchorY = -(s.body.height - geom.occludeY) + geom.tuckPx;
+    const totalH = geom.maxRiderH + geom.tuckPx;
+
     car.crew.forEach((spriteKey, i) => {
-      // "inst-drums" → dropped art keys "ride-drums-boxcar" / "ride-drums".
       const station = spriteKey.replace(/^inst-/, "");
-      const x = (i - (n - 1) / 2) * pitch;
-
-      // AR-046 per-car INTEGRATED pose: the file carries its own crop (its
-      // bottom edge IS the car's peek line — nothing below the wall is in the
-      // art), so it draws IN FRONT of the body, bottom-anchored on the line:
-      // hands over the rim, elbows on the roof, native to that car's art.
-      const perCar = `trk-ride-${station}-${car.carType}`;
-      if (this.textures.exists(perCar)) {
-        // Fit and centre the PAINTED creature, not its 120 px canvas: the
-        // canvases carry up to 33 px of empty margin a side, which shrank and
-        // off-centred a narrow character for nothing.
-        const box = this.paintedBox(perCar);
-        const img = this.add.image(x, peekLineY, perCar);
-        img.setOrigin((box.x + box.width / 2) / img.width, 1);
-        const fit = Math.min(SLOT_W / box.width, SLOT_H / box.height, 1);
-        img.setScale(fit);
-        s.root.add(img); // in front — the art brings its own occlusion
-        s.riderImgs.push(img);
-        return;
-      }
-
-      // Interim (generic pose, or the shelf sprite): draw BEHIND the body and
-      // let the near wall occlude. Contain-fit the CONTENT, then TOP-ANCHOR it
-      // so a third of the drawn character rises above the peek line whatever
-      // its aspect — centring instead is how a wide drummer vanished entirely
-      // behind a tall wall.
-      const generic = `trk-ride-${station}`;
+      const x = (i - (car.crew.length - 1) / 2) * pitch;
+      const rideKey = `trk-ride-${station}`;
       let img: Phaser.GameObjects.Image;
-      if (this.textures.exists(generic)) {
-        img = this.add.image(0, 0, generic);
-        const fit = Math.min(SLOT_W / img.width, SLOT_H / img.height);
+      if (this.textures.exists(rideKey)) {
+        img = this.add.image(x, anchorY, rideKey).setOrigin(0.5, 1);
+        // Canonical 120×120 rider art fills <= 106×110 with bottom pinned to y=119.
+        const fit = Math.min(slotW / 106, totalH / 110, 1);
         img.setScale(fit);
-        const drawnH = img.height * fit;
-        img.setPosition(x, peekLineY - drawnH * 0.32 + drawnH / 2);
       } else if (this.textures.exists(UI_ATLAS_KEY) && UI_SPRITES[spriteKey]) {
         const def = UI_SPRITES[spriteKey]!;
-        img = this.add.image(0, 0, UI_ATLAS_KEY, def.base);
-        const [cx0, cy0, cx1, cy1] = def.content;
-        const contentW = Math.max(1, (cx1 - cx0) * img.width);
-        const contentH = Math.max(1, (cy1 - cy0) * img.height);
-        const drawnH = contentH * Math.min(SLOT_W / contentW, SLOT_H / contentH);
-        placeUiSprite(img, def, {
-          x,
-          y: peekLineY - drawnH * 0.32 + drawnH / 2,
-          width: SLOT_W,
-          height: SLOT_H,
-        });
+        img = this.add.image(x, anchorY, UI_ATLAS_KEY, def.base);
+        const frame = img.frame;
+        img.setOrigin(
+          (frame.x + frame.width / 2) / frame.realWidth,
+          (frame.y + frame.height) / frame.realHeight,
+        );
+        img.setScale(Math.min(slotW / frame.width, totalH / frame.height, 1));
       } else {
         return;
       }
-      s.root.addAt(img, 0); // BEHIND the body: the near wall is the occluder
+      s.root.addAt(img, 0); // GAME_FEEL Law 3: car body naturally occludes lower torso
       s.riderImgs.push(img);
     });
   }

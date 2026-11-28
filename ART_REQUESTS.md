@@ -139,33 +139,22 @@ Deliver a NEW sprite, `btn-workshop-map` (idle + pressed on one canvas), in the
 field, a small painted folded map on the left and the word **MAP** in the same
 lettering. Engineering swaps the Workshop's frame name; the Track keeps its own.
 
-### ⚠ OPEN — AR-074 · The alien rider looks sad — P1
+### ✓ RESOLVED (Track) / OPEN (Workshop shelf) — AR-074 · The alien rider looks sad — P1
 
 Eric, 2026-10-05, on the Track: "the alien looks like hes sad for some reason."
-The three-eyed alien's rider poses read as unhappy next to the grinning frog
-beside it. Files: every `src/assets/sprites/track3/ride-keys-*.png` and the
-alien's shelf sprite. Redraw the face (mouth and brows) so it is plainly
-enjoying the ride, in each of its four per-car poses. Same 120 × 120 canvas,
-same bottom edge on the car's peek line; engineering changes nothing.
+Track resolution (2026-11-28): consolidated and redrawn as the joyful
+three-eyed alien in `src/assets/sprites/track3/ride-violin.png` (generated via
+ChatGPT/Codex and exported to `120×120` with clean alpha). Remaining if
+needed: the Workshop shelf sprite `inst-violin-*.png` was kept unchanged.
 
-### ⚠ OPEN — AR-075 · Riders that barely show above their car — P1
+### ✓ RESOLVED — AR-075 · Riders that barely show above their car — P1
 
-Eric, 2026-10-05: "we need to make sure we can see all characters in each
-iteration of the cars." Engineering fixed the layout (every rider now gets its
-own place along the roof, and all of a car's players ride, not the first three).
-What is left is art: some poses are cropped so low that almost nothing of the
-character clears the car. Painted size inside the 120 × 120 canvas, measured:
-
-| File | Painted w × h | Compare |
-|---|---|---|
-| `ride-keys-tanker.png` | 54 × 38 | `ride-keys-boxcar` is 102 × 72 |
-| `ride-magic-tanker.png` | 81 × 52 | `ride-magic-boxcar` is 100 × 92 |
-| `ride-mic-tanker.png` | 108 × 52 | `ride-mic-boxcar` is 112 × 112 |
-| `ride-violin-tanker.png` | 104 × 67 | `ride-violin-boxcar` is 112 × 97 |
-
-Redraw the tanker poses so each shows at least head, shoulders and instrument:
-aim for a painted height of 80 px or more. The bottom edge stays the peek line.
-Engineering does not upscale pixel art to compensate.
+Eric, 2026-10-05 & 2026-11-28: Track rider poses were consolidated from 28
+fragmented per-car files (several chopped mid-face or hole-ridden) into 7
+canonical `120×120` sprites `src/assets/sprites/track3/ride-<station>.png`
+(`drums`, `mic`, `keys`, `magic`, `guitar`, `piano`, `violin`), each showing
+the complete joyful face and instrument and anchored behind each car's measured
+occluding rim (`CAR_CREW_GEOMETRY`) inside its safe span.
 
 ### ✗ WITHDRAWN — AR-076 · Yard TARP, UNTARP, PLAY and CLEAR buttons
 

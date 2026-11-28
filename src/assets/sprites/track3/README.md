@@ -32,7 +32,7 @@ Other live families are:
 
 - atmosphere: `sky-night.png`, `raincloud.png`, `splash.png`, and `smoke.png`
 - train: `loco.png`, `car-*.png`, `wheel.png`, `shadow.png`, and
-  `ride-<instrument>-<car-type>.png`
+  `ride-<instrument>.png` (canonical per-instrument rider sprite, shared across all four car types)
 - controls: `btn-<mode>.png` plus matching `-pressed` frames
 - readout: `beat-lantern-low.png` and `beat-lantern-high.png`
 - tunnel: `tunnel-mouth-{left,right}.png`, `tunnel-{roof,wall,floor}.png`,
