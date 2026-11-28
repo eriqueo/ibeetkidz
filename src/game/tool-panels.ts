@@ -7,6 +7,7 @@
 // (Workshop.tsx listeners), so the hexagonal boundary holds and the EventBus is
 // the only bridge.
 import Phaser from "phaser";
+import { drawEnamelFace } from "./chip-key.ts";
 import plateCuts from "../assets/plate-cuts.json";
 import { EventBus } from "./EventBus.ts";
 import { headerPlateField, WORKSHOP_TOOL_MODAL } from "./scene-layout.ts";
@@ -152,6 +153,7 @@ export class PanelButton {
   private captionCols = 0;
 
   private fill: number;
+  private enamel?: Phaser.GameObjects.Graphics;
 
   constructor(
     scene: Phaser.Scene,
@@ -167,12 +169,17 @@ export class PanelButton {
     // adult who can read, could not tell what any of them did (2026-09-21).
     // `captionCols` is the longest caption in the rack, so every tile in it
     // sets its word at ONE size instead of each shrinking to its own length.
-    opts: { face?: string; tintFace?: boolean; bakedLabel?: boolean; icon?: string | null; caption?: string; captionCols?: number } = {},
+    opts: { enamel?: boolean; face?: string; tintFace?: boolean; bakedLabel?: boolean; icon?: string | null; caption?: string; captionCols?: number } = {},
   ) {
     this.fill = fill;
     this.bg = scene.add.rectangle(0, 0, 10, 10, fill).setStrokeStyle(3, PANEL_EDGE);
     this.label = scene.add.text(0, 0, text, { fontFamily: FONT, fontSize: "12px", color: labelColorFor(fill), align: "center" }).setOrigin(0.5);
     const kids: Phaser.GameObjects.GameObject[] = [this.bg];
+    if (opts.enamel) {
+      this.bg.setVisible(false);
+      this.enamel = scene.add.graphics();
+      kids.push(this.enamel);
+    }
     const faceDef = opts.face ? UI_SPRITES[opts.face] : undefined;
     if (faceDef && hasUiFrame(scene, faceDef.base)) {
       this.faceDef = faceDef;
@@ -276,6 +283,7 @@ export class PanelButton {
 
   place(b: Box, fontPx = 12): void {
     this.bg.setSize(b.w, b.h);
+    if (this.enamel) drawEnamelFace(this.enamel, b.w, b.h, this.fill);
     const hw = Math.max(b.w, this.minHit);
     const hh = Math.max(b.h, this.minHit);
     this.hit.setTo(-hw / 2, -hh / 2, hw, hh);
@@ -334,6 +342,7 @@ export class PanelButton {
 
   setText(t: string): void { this.label.setText(t); }
   setFill(c: number): void {
+    if (this.enamel && c !== this.fill) drawEnamelFace(this.enamel, this.bg.width, this.bg.height, c);
     this.fill = c;
     this.bg.setFillStyle(c, 1);
     this.label.setColor(labelColorFor(c));
@@ -648,7 +657,7 @@ export class VoiceToolPanel extends BaseToolPanel {
 
   protected buildContent(): void {
     this.mountPlate("panel-voice");
-    this.recordBtn = new PanelButton(this.scene, "🎤 HOLD TO RECORD", () => {}, 0x7a2540);
+    this.recordBtn = new PanelButton(this.scene, "● HOLD TO RECORD", () => {}, 0x844351, { enamel: true });
     // Hold-to-record: emit on the raw down/up of the button container.
     this.recordBtn.container
       .on("pointerdown", () => EventBus.emit("tool-voice-record", true))
@@ -669,7 +678,7 @@ export class VoiceToolPanel extends BaseToolPanel {
     // difference: "i dont think there should be an option to treat a recording
     // as different". A recording goes in the car as itself; singing notes is
     // what Voice Keys is for.
-    this.playBtn = new PanelButton(this.scene, "▶ PLAY IT", () => EventBus.emit("tool-voice-play"), 0x2a4a6c);
+    this.playBtn = new PanelButton(this.scene, "▶ PLAY", () => EventBus.emit("tool-voice-play"), 0x39634e, { enamel: true });
     this.sendBtn = new PanelButton(this.scene, "🚂 PUT IN CAR", () => EventBus.emit("tool-voice-send"), 0x2a5c2a);
     this.add([this.recordBtn.container, this.status, ...this.fxBtns.map((f) => f.btn.container), this.playBtn.container, this.sendBtn.container]);
   }
@@ -703,7 +712,7 @@ export class VoiceToolPanel extends BaseToolPanel {
 
   apply(model: ToolModel): void {
     const v = model.voice;
-    this.recordBtn.setText(v.hasClip ? "🎤 RECORD AGAIN" : "🎤 HOLD TO RECORD");
+    this.recordBtn.setText(v.hasClip ? "● RECORD AGAIN" : "● HOLD TO RECORD");
     this.status.setText(v.status);
     this.fxBtns.forEach(({ id, btn }) => {
       btn.setVisible(v.hasClip);
@@ -742,7 +751,7 @@ export class VoiceKeysToolPanel extends BaseToolPanel {
 
   protected buildContent(): void {
     this.mountPlate("panel-keys");
-    this.recordBtn = new PanelButton(this.scene, "🎙️ HOLD TO SING", () => {}, 0x7a6a25);
+    this.recordBtn = new PanelButton(this.scene, "● HOLD TO RECORD", () => {}, 0x844351, { enamel: true });
     this.recordBtn.container
       .on("pointerdown", () => EventBus.emit("tool-keys-record", true))
       .on("pointerup", () => EventBus.emit("tool-keys-record", false))
@@ -777,7 +786,7 @@ export class VoiceKeysToolPanel extends BaseToolPanel {
 
   apply(model: ToolModel): void {
     const k = model.keys;
-    this.recordBtn.setText(k.hasClip ? "🎙️ SING AGAIN" : "🎙️ HOLD TO SING");
+    this.recordBtn.setText(k.hasClip ? "● RECORD AGAIN" : "● HOLD TO RECORD");
     this.status.setText(k.status);
     this.keys.forEach((key, idx) => {
       key.setVisible(k.hasClip);
@@ -1345,7 +1354,7 @@ export class MagicToolPanel extends BaseToolPanel {
       EventBus.emit("tool-magic-pointer", "up", 0, 0);
     });
     this.waveBtns = WAVES.map((w) => ({ wave: w.wave, btn: new PanelButton(this.scene, `${w.emoji}\n${w.label}`, () => EventBus.emit("tool-magic-wave", w.wave)) }));
-    this.recordBtn = new PanelButton(this.scene, "🎙️ Record", () => EventBus.emit("tool-magic-record"), 0x7a2540);
+    this.recordBtn = new PanelButton(this.scene, "● RECORD", () => EventBus.emit("tool-magic-record"), 0x844351, { enamel: true });
     // Painted a little short for a finger; its bay has room round it (card C6).
     this.recordBtn.setMinHit(MIN_TOUCH_PX);
     this.add([this.zone, this.dot, this.hint, ...this.waveBtns.map((w) => w.btn.container), this.recordBtn.container]);
@@ -1390,8 +1399,8 @@ export class MagicToolPanel extends BaseToolPanel {
 
   apply(model: ToolModel): void {
     const m = model.magic;
-    this.recordBtn.setText(m.recording ? "⏹️ Stop" : "🎙️ Record");
-    this.recordBtn.setFill(m.recording ? 0xb03050 : 0x7a2540);
+    this.recordBtn.setText(m.recording ? "■ STOP" : "● RECORD");
+    this.recordBtn.setFill(m.recording ? 0xb03050 : 0x844351);
     this.hint.setText(m.status);
     this.pending = m.hasClip && !m.onHome;
   }

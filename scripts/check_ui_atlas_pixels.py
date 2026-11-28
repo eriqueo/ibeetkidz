@@ -4,6 +4,7 @@ import argparse
 import json
 from PIL import Image, ImageChops
 from build_ui_atlas import SRC_DIRS, dewash, panel_layer
+from control_faces import control_face
 
 
 def main(directory: Path | None = None) -> None:
@@ -19,7 +20,7 @@ def main(directory: Path | None = None) -> None:
             assert name not in seen, f"duplicate frame: {name}"
             seen.add(name)
             source, _ = dewash(Image.open(sources[name]).convert("RGBA"))
-            source = panel_layer(name, source)
+            source = control_face(name, panel_layer(name, source))
             assert frame["sourceSize"] == {"w": source.width, "h": source.height}, f"{name}: source resolution lost"
             rect = frame["frame"]
             cut = page.crop((rect["x"], rect["y"], rect["x"] + rect["w"], rect["y"] + rect["h"]))
