@@ -2415,11 +2415,12 @@ export class TrackV3Scene extends Phaser.Scene {
   }
 
   private drawCrew(s: SlotView, car: V3Car): void {
-    const key = `${car.crew.join("|")}@${s.body.texture.key}`;
+    const key = car.muted ? "covered" : `${car.crew.join("|")}@${s.body.texture.key}`;
     if (key === s.crewDrawn) return;
     s.crewDrawn = key;
     s.riderImgs.forEach((img) => img.destroy());
     s.riderImgs = [];
+    if (car.muted) return;
     const peekLineY = -(s.body.height - (TrackV3Scene.PEEK_Y[car.carType] ?? 10));
     // One world size for every rider on every car — the crew are the same
     // creatures wherever they ride; only how much the wall hides varies.

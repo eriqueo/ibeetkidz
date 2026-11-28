@@ -435,6 +435,9 @@ test("a car tap waits for an explicit edit, tarp, or close choice", async ({ pag
     page.evaluate(() => (window as any).__ibeetkidz_test__.getProject().train[0]?.muted),
   ).toBe(!projectBefore.muted);
   await expect.poll(async () => (await state(page)).tarpedCars).toBe(1);
+  const ridersOnFirstCar = () => page.evaluate(() =>
+    (window as any).__ibeetkidz_test__.getScene().slots[0].riderImgs.length as number);
+  await expect.poll(ridersOnFirstCar).toBe(0);
   expect(await page.evaluate(() => (window as any).__ibeetkidz_test__.getProject().activeView))
     .toBe("track");
 
@@ -446,6 +449,7 @@ test("a car tap waits for an explicit edit, tarp, or close choice", async ({ pag
     page.evaluate(() => (window as any).__ibeetkidz_test__.getProject().train[0]?.muted),
   ).toBe(projectBefore.muted);
   await expect.poll(async () => (await state(page)).tarpedCars).toBe(0);
+  await expect.poll(ridersOnFirstCar).toBeGreaterThan(0);
 
   await tapCar();
   await tapNamedPhaserObject(page, "track-car-action:edit");

@@ -60,13 +60,15 @@ def apply_folds(d, x0, y0, x1, lower_y):
         d.line((x + 1, min(lower_y) - 2, x + 6, min(lower_y) - 2), fill=C['light'])
 
 
-def cut_nameplate(image, box):
-    d = ImageDraw.Draw(image)
-    d.rectangle(box, fill=C['clear'])
+def roof(d, contour):
+    """Drape the upper panel over the roof, behind the hanging folds."""
+    d.polygon(contour, fill=C['shade'], outline=C['outline'], width=2)
+    pixel_line(d, [(x, y + 3) for x, y in contour[1:4]], 'light', 2)
 
 
 def boxcar():
     img = Image.new('RGBA', (300, 190), C['clear']); d = ImageDraw.Draw(img)
+    roof(d, [(18, 42), (24, 7), (30, 0), (269, 0), (276, 8), (281, 42)])
     contour = [(19, 33), (33, 25), (265, 25), (280, 34), (280, 126),
                (273, 133), (252, 130), (235, 138), (210, 132), (187, 139),
                (160, 131), (137, 138), (109, 131), (83, 138), (58, 131),
@@ -80,11 +82,6 @@ def boxcar():
     d.rectangle((34, 30, 264, 35), fill=C['light'])
     d.line((35, 30, 261, 30), fill=C['shine'])
     apply_folds(d, 23, 32, 276, [129, 126, 133, 128, 134, 127, 132, 128, 133, 127])
-    # Preserve the prominent livery plate through a dressed fabric aperture.
-    cut_nameplate(img, (142, 67, 253, 115))
-    d = ImageDraw.Draw(img)
-    d.rectangle((139, 64, 256, 67), fill=C['outline']); d.rectangle((139, 115, 256, 118), fill=C['outline'])
-    d.line((142, 65, 253, 65), fill=C['rope'])
     for x in (33, 67, 101, 135, 261):
         eyelet(d, x, 127); rope(d, x, 129, x + (5 if x % 2 else -5), 145)
     return img
@@ -92,6 +89,7 @@ def boxcar():
 
 def tanker():
     img = Image.new('RGBA', (300, 170), C['clear']); d = ImageDraw.Draw(img)
+    roof(d, [(24, 61), (43, 29), (82, 17), (130, 0), (148, 0), (213, 18), (255, 29), (277, 61)])
     contour = [(21, 58), (29, 43), (45, 32), (68, 24), (232, 24), (256, 32),
                (272, 44), (280, 58), (280, 104), (271, 112), (249, 108),
                (227, 114), (203, 108), (178, 114), (151, 107), (124, 114),
@@ -102,9 +100,6 @@ def tanker():
     d.rectangle((38, 37, 262, 44), fill=C['light'])
     d.line((49, 34, 245, 34), fill=C['shine'])
     apply_folds(d, 31, 32, 270, [108, 106, 111, 107, 111, 106, 110, 107, 111, 106])
-    cut_nameplate(img, (139, 64, 255, 108))
-    d = ImageDraw.Draw(img)
-    d.rectangle((136, 61, 258, 64), fill=C['outline']); d.rectangle((136, 108, 258, 111), fill=C['outline'])
     for x in (35, 72, 109, 132, 263):
         eyelet(d, x, 109); rope(d, x, 111, x + 5, 124)
     return img
@@ -112,6 +107,7 @@ def tanker():
 
 def hopper():
     img = Image.new('RGBA', (300, 190), C['clear']); d = ImageDraw.Draw(img)
+    roof(d, [(20, 32), (21, 17), (30, 0), (267, 0), (278, 18), (279, 32), (268, 63), (32, 63)])
     contour = [(25, 29), (274, 29), (268, 75), (251, 123), (228, 145),
                (72, 145), (49, 123), (32, 75)]
     d.polygon(contour, fill=C['outline'])
@@ -121,9 +117,6 @@ def hopper():
     d.rectangle((31, 34, 268, 40), fill=C['light'])
     d.line((34, 34, 266, 34), fill=C['shine'])
     apply_folds(d, 34, 38, 266, [140, 135, 140, 136, 140, 136, 140, 136, 140, 136])
-    cut_nameplate(img, (141, 74, 255, 118))
-    d = ImageDraw.Draw(img)
-    d.rectangle((138, 71, 258, 74), fill=C['outline']); d.rectangle((138, 118, 258, 121), fill=C['outline'])
     for x, y in ((49, 121), (84, 137), (119, 140), (135, 128), (263, 121)):
         eyelet(d, x, y); rope(d, x, y + 2, x + 6, y + 14)
     return img
@@ -131,6 +124,7 @@ def hopper():
 
 def flatcar():
     img = Image.new('RGBA', (300, 110), C['clear']); d = ImageDraw.Draw(img)
+    roof(d, [(17, 54), (16, 12), (45, 0), (261, 0), (284, 12), (284, 54), (272, 70), (26, 70)])
     # Rolled low tarp bundle retains the flatcar's shallow silhouette and clear wheels.
     contour = [(25, 39), (39, 28), (259, 28), (275, 40), (275, 70), (264, 79),
                (45, 79), (25, 69)]
@@ -144,9 +138,6 @@ def flatcar():
         pixel_line(d, [(x + 1, 41), (x - 2, 69)], 'light', 1)
     d.rectangle((38, 72, 262, 77), fill=C['deep'])
     d.line((42, 72, 258, 72), fill=C['light'])
-    # A low aperture leaves the existing centre nameplate readable.
-    cut_nameplate(img, (143, 43, 254, 70))
-    d = ImageDraw.Draw(img)
     for x in (48, 87, 126, 262):
         eyelet(d, x, 75); rope(d, x, 77, x + 5, 90)
     return img
