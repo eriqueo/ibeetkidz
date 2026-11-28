@@ -80,11 +80,11 @@ export function loadSpriteAssets(scene: Phaser.Scene): void {
   // re-entering the Yard would otherwise re-queue four atlases whose PNGs the
   // loader skips as cache conflicts while their JSONs are still fetched, so
   // each Phaser MultiFile sits at 1-of-2 and never reaches `addToCache`.
-  const atlas = (key: string): void => {
+  const atlas = (key: string, ext: "png" | "webp" = "png"): void => {
     if (scene.textures.exists(key)) return;
-    scene.load.atlas(key, sheet(`${key}.png`), sheet(`${key}.json`));
+    scene.load.atlas(key, sheet(`${key}.${ext}`), sheet(`${key}.json`));
   };
-  atlas("train");
+  atlas("train", "webp");
   atlas("smoke");
   atlas("signal");
   atlas("tarp");

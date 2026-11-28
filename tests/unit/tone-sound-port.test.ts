@@ -60,14 +60,42 @@ const h = vi.hoisted(() => {
     stop: () => {},
   };
 
+  /** Every `destination.chain(...)` stage list installed on the live bus. */
+  const chainCalls: unknown[][] = [];
+
   /** One destination, shared — the adapter pins `context.destination` at boot
    *  and must see the same node `getDestination()` names. */
   const destination = {
     connect: () => {},
-    chain: () => {},
+    chain: (...nodes: unknown[]) => { chainCalls.push(nodes); },
     mute: false,
     volume: { value: 0 },
   };
+
+  class FakeGain {
+    readonly gain = {
+      value: 0,
+      setValueAtTime: () => {},
+      linearRampToValueAtTime: () => {},
+      rampTo: () => {},
+      cancelScheduledValues: () => {},
+    };
+    readonly opts: Record<string, unknown>;
+    constructor(opts: Record<string, unknown> = {}) { this.opts = opts; }
+    connect(): this { return this; }
+    disconnect(): this { return this; }
+    toDestination(): this { return this; }
+    dispose(): void {}
+  }
+
+  class FakeWaveShaper {
+    oversample: "none" | "2x" | "4x" = "none";
+    readonly opts: Record<string, unknown>;
+    constructor(opts: Record<string, unknown> = {}) { this.opts = opts; }
+    connect(): this { return this; }
+    disconnect(): this { return this; }
+    dispose(): void {}
+  }
 
   /** Every buffer a Player was constructed with, in order. */
   const played: FakeBuffer[] = [];
@@ -122,7 +150,22 @@ const h = vi.hoisted(() => {
     return { get: () => baked };
   };
 
-  return { SR, ctx, transport, destination, played, built, starts, repeats, FakePlayer, Offline, makeBuffer };
+  return {
+    SR,
+    ctx,
+    transport,
+    destination,
+    chainCalls,
+    played,
+    built,
+    starts,
+    repeats,
+    FakePlayer,
+    FakeGain,
+    FakeWaveShaper,
+    Offline,
+    makeBuffer,
+  };
 });
 
 vi.mock("tone", async (importOriginal) => {
@@ -143,6 +186,8 @@ vi.mock("tone", async (importOriginal) => {
     getDestination: () => h.destination,
     getTransport: () => h.transport,
     Player: h.FakePlayer,
+    Gain: h.FakeGain,
+    WaveShaper: h.FakeWaveShaper,
     Offline: h.Offline,
   };
 });
@@ -796,5 +841,19 @@ describe("estimateSignalRms", () => {
     const { rms, hasBursts } = estimateSignalRms(makeAudioBuffer(roomTone(3, 0.01)));
     expect(hasBursts).toBe(false);
     expect(rms).toBeLessThan(0.02);
+  });
+});
+
+describe("ToneSoundPort master limiter", () => {
+  it("installs the Gain + WaveShaper limiter via destination.chain exactly once on resume", async () => {
+    h.chainCalls.length = 0;
+    const port = new ToneSoundPort();
+    await port.resume();
+    await port.resume();
+    expect(h.chainCalls).toHaveLength(1);
+    const [gain, shaper] = h.chainCalls[0] ?? [];
+    expect(gain).toBeInstanceOf(h.FakeGain);
+    expect(shaper).toBeInstanceOf(h.FakeWaveShaper);
+    expect((shaper as InstanceType<typeof h.FakeWaveShaper>).oversample).toBe("4x");
   });
 });

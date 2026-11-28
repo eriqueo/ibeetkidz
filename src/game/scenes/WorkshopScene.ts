@@ -431,10 +431,10 @@ export class WorkshopScene extends BackgroundScene {
       // The scene can be torn down mid-flight when navigation swaps scenes.
       if (!this.car?.scene || this.model.carType !== type) return;
       if (!this.textures.exists(asset.key)) return;
-      this.car.setTexture(asset.key);
+      this.car.setTexture(asset.key).setOrigin(...open.origin);
       // The coat is the body's OWN silhouette — it has to follow the swap, or
       // the livery ends up painted on the shape of the previous car type.
-      if (this.carCoat) setLiveryTexture(this.carCoat, asset.key);
+      if (this.carCoat) setLiveryTexture(this.carCoat, asset.key, open.origin);
       if (this.carFront && this.textures.exists(open.front.key)) {
         this.carFront.setTexture(open.front.key).setOrigin(...open.front.origin);
       }
@@ -475,12 +475,16 @@ export class WorkshopScene extends BackgroundScene {
     // the real car type arrives from React and may not be resident yet.
     this.car = this.add
       .image(0, 0, CAR_OPEN_SPRITES[DEFAULT_CAR_TYPE].key)
+      .setOrigin(...CAR_OPEN_SPRITES[DEFAULT_CAR_TYPE].origin)
       .setDepth(DEPTH_CAR);
     // The body IS the coat's shade pass — see `car-tint.ts`. One extra
     // full-scene draw, not two.
     this.carCoat = asLiveryCoat(
       this.car,
-      this.add.image(0, 0, CAR_OPEN_SPRITES[DEFAULT_CAR_TYPE].key).setDepth(DEPTH_WASH),
+      this.add
+        .image(0, 0, CAR_OPEN_SPRITES[DEFAULT_CAR_TYPE].key)
+        .setOrigin(...CAR_OPEN_SPRITES[DEFAULT_CAR_TYPE].origin)
+        .setDepth(DEPTH_WASH),
     );
     this.showCar(this.model.carType);
     this.buildBoardModal();
@@ -695,7 +699,7 @@ export class WorkshopScene extends BackgroundScene {
     // runs 200px lower in its canvas than the tanker), so each carries its own.
     const content = this.openCar(this.model.carType)?.content ?? CAR_CONTENT;
     const carDef: UiSpriteDef = { states: {}, base: "", content, stretch: false };
-    placeUiSprite(this.car, carDef, target);
+    placeUiSprite(this.car, carDef, target, CAR_SIDE_CANVAS);
     const s = this.car.scaleX;
     const contentBottom = this.car.y + (content[3] - 0.5) * CAR_SIDE_CANVAS.h * s;
     this.car.y += target.y + target.height / 2 - contentBottom;
@@ -825,10 +829,11 @@ export class WorkshopScene extends BackgroundScene {
     this.closeBoard();
     const targets: Phaser.GameObjects.GameObject[] = [this.car];
     if (this.carCoat) targets.push(this.carCoat.fill);
+    if (this.carFront) targets.push(this.carFront);
     this.riders.forEach((rider) => targets.push(rider.img));
     if (this.emptyText) targets.push(this.emptyText);
     this.playhead?.setVisible(false);
-    const dx = this.scale.gameSize.width - (this.car.x - (this.car.displayWidth / 2));
+    const dx = this.scale.gameSize.width - (this.car.x - this.car.displayWidth * this.car.originX);
     this.tweens.add({
       targets,
       x: `+=${Math.ceil(dx)}`,

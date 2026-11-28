@@ -114,7 +114,15 @@ export function setLiveryColor(coat: LiveryCoat, color: string, painted = false)
 }
 
 /** Follow the body onto a new car type. */
-export function setLiveryTexture(coat: LiveryCoat, key: string): void {
+export function setLiveryTexture(
+  coat: LiveryCoat,
+  key: string,
+  origin?: readonly [number, number],
+): void {
   coat.shade.setTexture(key);
   coat.fill.setTexture(key);
+  if (origin) {
+    coat.shade.setOrigin(origin[0], origin[1]);
+    coat.fill.setOrigin(origin[0], origin[1]);
+  }
 }

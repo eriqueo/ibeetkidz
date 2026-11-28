@@ -85,12 +85,15 @@ def build(source_dir: Path, output_dir: Path) -> None:
             }
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    atlas_path = output_dir / "train.png"
-    atlas.save(atlas_path, optimize=True)
+    stale_png = output_dir / "train.png"
+    if stale_png.exists():
+        stale_png.unlink()
+    atlas_path = output_dir / "train.webp"
+    atlas.save(atlas_path, lossless=True, exact=True, method=6)
     metadata = {
         "frames": frames,
         "meta": {
-            "image": "train.png",
+            "image": "train.webp",
             "size": {"w": atlas.width, "h": atlas.height},
             "scale": "1",
         },

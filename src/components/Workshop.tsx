@@ -288,10 +288,11 @@ export const Workshop: FC = () => {
   // Open/close the Phaser tool panel; release the theremin whenever a tool closes.
   useEffect(() => {
     sceneRef.current?.setActiveTool(openTool);
+    const generation = magicGeneration.current;
     return () => {
       sound.thereminOff();
       if (openTool === "theremin-xy") {
-        magicGeneration.current++;
+        magicGeneration.current = generation + 1;
         magicPhase.current = "idle";
         sound.cancelPerformanceRecording();
         setMagicRecording(false);

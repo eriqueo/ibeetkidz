@@ -138,7 +138,6 @@ export const UI_SPRITES: Readonly<Record<string, UiSpriteDef>> = {
   "btn-yard-edit": buttonDef("btn-yard-edit"),
   "btn-yard-hitch": buttonDef("btn-yard-hitch"),
   "btn-yard-unhitch": buttonDef("btn-yard-unhitch"),
-  "btn-yard-totrack": buttonDef("btn-yard-totrack"),
   "btn-yard-delete": buttonDef("btn-yard-delete"),
   // Cross-scene navigation: rich MAP card and existing landscape plaques.
   // The unchanged plaques retain their measured solid-alpha content boxes.
@@ -423,9 +422,10 @@ export function placeUiSprite(
   img: Phaser.GameObjects.Image,
   def: UiSpriteDef,
   target: PlacedRect,
+  canvasSize?: { readonly w: number; readonly h: number },
 ): void {
-  const texW = img.width || 1;
-  const texH = img.height || 1;
+  const texW = canvasSize?.w ?? (img.width || 1);
+  const texH = canvasSize?.h ?? (img.height || 1);
   const [x0, y0, x1, y1] = def.content;
   const contentW = Math.max(1e-6, (x1 - x0) * texW);
   const contentH = Math.max(1e-6, (y1 - y0) * texH);

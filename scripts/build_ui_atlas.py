@@ -152,6 +152,174 @@ def panel_layer(name: str, im: Image.Image) -> Image.Image:
     return im.resize((1152, 864), Image.Resampling.LANCZOS)
 
 
+def _split_free_rects(
+    free_rects: list[tuple[int, int, int, int]],
+    px: int,
+    py: int,
+    pw: int,
+    ph: int,
+) -> list[tuple[int, int, int, int]]:
+    """Subtract a placed padded rectangle from all overlapping free MaxRects and prune contained ones."""
+    next_free: list[tuple[int, int, int, int]] = []
+    for fx, fy, fw, fh in free_rects:
+        if px >= fx + fw or px + pw <= fx or py >= fy + fh or py + ph <= fy:
+            next_free.append((fx, fy, fw, fh))
+            continue
+        if px > fx:
+            next_free.append((fx, fy, px - fx, fh))
+        if px + pw < fx + fw:
+            next_free.append((px + pw, fy, (fx + fw) - (px + pw), fh))
+        if py > fy:
+            next_free.append((fx, fy, fw, py - fy))
+        if py + ph < fy + fh:
+            next_free.append((fx, py + ph, fw, (fy + fh) - (py + ph)))
+    pruned: list[tuple[int, int, int, int]] = []
+    for i, a in enumerate(next_free):
+        ax, ay, aw, ah = a
+        contained = False
+        for j, b in enumerate(next_free):
+            if i == j:
+                continue
+            bx, by, bw, bh = b
+            if ax >= bx and ay >= by and ax + aw <= bx + bw and ay + ah <= by + bh:
+                if a != b or j < i:
+                    contained = True
+                    break
+        if not contained:
+            pruned.append(a)
+    return pruned
+
+
+def _pack_maxrects_page(
+    items: list[tuple[str, Image.Image, dict, tuple[int, int, int, int], int]],
+    w_lim: int,
+    h_lim: int,
+    heuristic: str,
+) -> tuple[list[tuple[tuple[str, Image.Image, dict, tuple[int, int, int, int], int], int, int]], list]:
+    """Pack a greedy MaxRects page within (w_lim, h_lim) under one deterministic heuristic."""
+    free_rects = [(0, 0, w_lim, h_lim)]
+    placed = []
+    rest = []
+    for item in items:
+        _, im, _, _, _ = item
+        w, h = im.width, im.height
+        best_pos = None
+        best_score = None
+        for fx, fy, fw, fh in free_rects:
+            if w <= fw and h <= fh:
+                rw, rh = fw - w, fh - h
+                if heuristic == "bl":
+                    score = (fy + h, fx, fy, 0)
+                elif heuristic == "bssf":
+                    score = (min(rw, rh), max(rw, rh), fy, fx)
+                elif heuristic == "baf":
+                    score = (fw * fh - w * h, min(rw, rh), fy, fx)
+                else:
+                    score = (max(rw, rh), min(rw, rh), fy, fx)
+                if best_score is None or score < best_score:
+                    best_score = score
+                    best_pos = (fx, fy)
+        if best_pos is None:
+            rest.append(item)
+        else:
+            x, y = best_pos
+            free_rects = _split_free_rects(
+                free_rects, x, y, min(w + PAD, w_lim - x), min(h + PAD, h_lim - y),
+            )
+            placed.append((item, x, y))
+    return placed, rest
+
+
+def _tighten_last_page(placed_last: list) -> list:
+    """Binary-search tighter width/height bounds on the final atlas page over all heuristics."""
+    sorts = [
+        lambda s: (-s[1].width * s[1].height, -max(s[1].width, s[1].height), s[0]),
+        lambda s: (-max(s[1].width, s[1].height), -s[1].width * s[1].height, s[0]),
+        lambda s: (-(s[1].width + s[1].height), -s[1].width * s[1].height, s[0]),
+        lambda s: (-s[1].height, -s[1].width, s[0]),
+    ]
+    raw_items = [item for item, _, _ in placed_last]
+    init_w = max(x + item[1].width for item, x, _ in placed_last)
+    init_h = max(y + item[1].height for item, _, y in placed_last)
+    best = (init_w * init_h, init_h, init_w, -1, placed_last)
+    for kfn in sorts:
+        ordered = sorted(raw_items, key=kfn)
+        for hidx, heuristic in enumerate(("bl", "bssf", "baf", "blsf")):
+            p_full, r_full = _pack_maxrects_page(ordered, PAGE, PAGE, heuristic)
+            if r_full:
+                continue
+            lo_h = max(item[1].height for item in ordered)
+            hi_h = max(y + item[1].height for item, _, y in p_full)
+            best_h_pack = p_full
+            while lo_h <= hi_h:
+                mid = (lo_h + hi_h) // 2
+                cand_p, cand_r = _pack_maxrects_page(ordered, PAGE, mid, heuristic)
+                if not cand_r:
+                    best_h_pack = cand_p
+                    hi_h = mid - 1
+                else:
+                    lo_h = mid + 1
+            for cand_p in (best_h_pack,):
+                uw = max(x + item[1].width for item, x, _ in cand_p)
+                uh = max(y + item[1].height for item, _, y in cand_p)
+                key = (uw * uh, uh, uw, hidx, cand_p)
+                if key < best:
+                    best = key
+
+            lo_w = max(item[1].width for item in ordered)
+            hi_w = max(x + item[1].width for item, x, _ in p_full)
+            best_w_pack = p_full
+            while lo_w <= hi_w:
+                mid = (lo_w + hi_w) // 2
+                cand_p, cand_r = _pack_maxrects_page(ordered, mid, PAGE, heuristic)
+                if not cand_r:
+                    best_w_pack = cand_p
+                    hi_w = mid - 1
+                else:
+                    lo_w = mid + 1
+            uw = max(x + item[1].width for item, x, _ in best_w_pack)
+            uh = max(y + item[1].height for item, _, y in best_w_pack)
+            key = (uw * uh, uh, uw, hidx, best_w_pack)
+            if key < best:
+                best = key
+    return best[4]
+
+
+def _pack_maxrects(sprites: list[tuple[str, Image.Image, dict, tuple[int, int, int, int], int]]) -> list[list]:
+    """Select the smallest deterministic MaxRects multi-page layout."""
+    sorts = [
+        lambda s: (-s[1].width * s[1].height, -max(s[1].width, s[1].height), s[0]),
+        lambda s: (-max(s[1].width, s[1].height), -s[1].width * s[1].height, s[0]),
+        lambda s: (-(s[1].width + s[1].height), -s[1].width * s[1].height, s[0]),
+        lambda s: (-s[1].height, -s[1].width, s[0]),
+    ]
+    heuristics = ("bl", "bssf", "baf", "blsf")
+    best_pages = None
+    best_key = None
+    for sidx, kfn in enumerate(sorts):
+        ordered = sorted(sprites, key=kfn)
+        for hidx, heuristic in enumerate(heuristics):
+            rem = ordered
+            trial_pages = []
+            while rem:
+                placed, rem = _pack_maxrects_page(rem, PAGE, PAGE, heuristic)
+                assert placed
+                trial_pages.append(placed)
+            used_bytes = sum(
+                max(x + item[1].width for item, x, _ in pl)
+                * max(y + item[1].height for item, _, y in pl)
+                * 4
+                for pl in trial_pages
+            )
+            key = (len(trial_pages), used_bytes, sidx, hidx)
+            if best_key is None or key < best_key:
+                best_key = key
+                best_pages = trial_pages
+    assert best_pages
+    best_pages[-1] = _tighten_last_page(best_pages[-1])
+    return best_pages
+
+
 def main(out_dir: str = OUT_DIR) -> None:
     validate_controls()
     sprites = []
@@ -175,41 +343,22 @@ def main(out_dir: str = OUT_DIR) -> None:
         print(f"keyed a background wash out of {len(washed)} sprite(s):")
         for name, frac in sorted(washed, key=lambda t: -t[1]):
             print(f"  {name:34s} {frac:6.1%} of canvas")
-    # shelf-pack, tallest first
-    sprites.sort(key=lambda s: -s[1].height)
 
-    pages, shelves = [], []  # shelves: per-page list of [x, y, shelf_h]
-
-    def place(w, h):
-        for pi, sh in enumerate(shelves):
-            for shelf in sh:
-                if shelf[0] + w <= PAGE and shelf[2] >= h:
-                    x, y = shelf[0], shelf[1]
-                    shelf[0] += w + PAD
-                    return pi, x, y
-            y_next = sh[-1][1] + sh[-1][2] + PAD
-            if y_next + h <= PAGE:
-                sh.append([w + PAD, y_next, h])
-                return pi, 0, y_next
-        pages.append(Image.new("RGBA", (PAGE, PAGE), (0, 0, 0, 0)))
-        shelves.append([[w + PAD, 0, h]])
-        return len(pages) - 1, 0, 0
-
-    frames_per_page: list[list[dict]] = []
-    for name, im, source_size, bounds, scale in sprites:
-        pi, x, y = place(im.width, im.height)
-        while len(frames_per_page) <= pi:
-            frames_per_page.append([])
-        pages[pi].paste(im, (x, y))
-        frames_per_page[pi].append({
-            "filename": name,
-            "frame": {"x": x, "y": y, "w": im.width, "h": im.height},
-            "rotated": False,
-            "trimmed": True,
-            "spriteSourceSize": {"x": bounds[0], "y": bounds[1], "w": im.width, "h": im.height},
-            "sourceSize": source_size,
-            "runtimeScale": scale,
-        })
+    packed_pages = _pack_maxrects(sprites)
+    pages = [Image.new("RGBA", (PAGE, PAGE), (0, 0, 0, 0)) for _ in packed_pages]
+    frames_per_page: list[list[dict]] = [[] for _ in packed_pages]
+    for pi, placements in enumerate(packed_pages):
+        for (name, im, source_size, bounds, scale), x, y in placements:
+            pages[pi].paste(im, (x, y))
+            frames_per_page[pi].append({
+                "filename": name,
+                "frame": {"x": x, "y": y, "w": im.width, "h": im.height},
+                "rotated": False,
+                "trimmed": True,
+                "spriteSourceSize": {"x": bounds[0], "y": bounds[1], "w": im.width, "h": im.height},
+                "sourceSize": source_size,
+                "runtimeScale": scale,
+            })
 
     sizes = [(max(f["frame"]["x"] + f["frame"]["w"] for f in frames),
               max(f["frame"]["y"] + f["frame"]["h"] for f in frames))

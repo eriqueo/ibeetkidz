@@ -259,9 +259,9 @@ function assertLoadersActuallyRan(sceneRequests: string[]): void {
 
   const names = sceneRequests.map((u) => new URL(u).pathname.split("/").pop() ?? "");
   // loadSpriteAssets: four atlases, both halves of each.
-  for (const atlas of ["train", "smoke", "signal", "tarp"]) {
-    for (const ext of ["png", "json"]) {
-      expect(names, `TrackScene must have requested ${atlas}.${ext}`).toContain(`${atlas}.${ext}`);
+  for (const [atlas, ext] of [["train", "webp"], ["smoke", "png"], ["signal", "png"], ["tarp", "png"]] as const) {
+    for (const part of [ext, "json"]) {
+      expect(names, `TrackScene must have requested ${atlas}.${part}`).toContain(`${atlas}.${part}`);
     }
   }
   // loadUiSprites: the multiatlas JSON (a URL argument) AND at least one page

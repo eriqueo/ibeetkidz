@@ -119,6 +119,23 @@ describe("placeUiSprite", () => {
     expect(img.y).toBeCloseTo(300 - (0.75 - 0.5) * 400 * scale, 6);
     expect(img.x).toBeCloseTo(500, 6);
   });
+
+  it("produces identical transform for a cropped image when original canvasSize is given", () => {
+    const def: UiSpriteDef = {
+      states: {},
+      base: "car-open-flatcar",
+      content: [48 / 2560, 68 / 1440, 2507 / 2560, 1438 / 1440],
+      stretch: false,
+    };
+    const fullImg = makeImg(2560, 1440);
+    const croppedImg = makeImg(2436, 459);
+    placeUiSprite(fullImg as never, def, target);
+    placeUiSprite(croppedImg as never, def, target, { w: 2560, h: 1440 });
+    expect(croppedImg.scaleX).toBeCloseTo(fullImg.scaleX, 10);
+    expect(croppedImg.scaleY).toBeCloseTo(fullImg.scaleY, 10);
+    expect(croppedImg.x).toBeCloseTo(fullImg.x, 10);
+    expect(croppedImg.y).toBeCloseTo(fullImg.y, 10);
+  });
 });
 
 // ── contentHitRect: the sequencer-grid regression ──────────────────────────

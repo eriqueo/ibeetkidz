@@ -122,6 +122,7 @@ export const CAR_SIDE_VOID = { x: 474, y: 280, w: 1612, h: 430 } as const;
  * hatch, and forcing both into one shared rect is the mistake this replaces.
  */
 export interface OpenCarAsset extends ImageAsset {
+  readonly origin: readonly [number, number];
   readonly front: ImageAsset & { readonly origin: readonly [number, number] };
   readonly crew: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
   readonly floor: number;
@@ -156,6 +157,7 @@ const openCar = (
   // Static `new URL` literals, one per file — see the note in this module's
   // header on why these are never built from a template.
   url: OPEN_CAR_URLS[`../assets/sprites/cars/car-open-${type}.png`]?.default ?? "",
+  origin: OPEN_CAR_URLS[`../assets/sprites/cars/car-open-${type}.png`]?.origin ?? [0.5, 0.5],
   front: {
     key: `car-open-${type}-front`,
     url: OPEN_CAR_URLS[`../assets/sprites/cars/car-open-${type}-front.png`]?.default ?? "",

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { PNG, type DecodedPng } from "pngjs";
+import sharp from "sharp";
 // @ts-expect-error -- production checker is intentionally plain Node ESM
 import { compareAtlasDirectories } from "../../scripts/check-ui-atlas-fresh.mjs";
 // @ts-expect-error -- production checker is intentionally plain Node ESM
@@ -49,20 +50,32 @@ function png(
   return PNG.sync.write(image, { deflateLevel });
 }
 
-function writeTrainAtlas(
+async function webp(
+  color: readonly [number, number, number, number],
+  effort: number,
+  width = 1,
+  height = 1,
+): Promise<Uint8Array> {
+  const data = Uint8Array.from({ length: width * height * 4 }, (_, i) => color[i % 4] ?? 0);
+  return sharp(data, { raw: { width, height, channels: 4 } })
+    .webp({ lossless: true, effort })
+    .toBuffer();
+}
+
+async function writeTrainAtlas(
   dir: string,
   color: readonly [number, number, number, number],
   options: {
-    readonly deflateLevel?: number;
+    readonly effort?: number;
     readonly height?: number;
     readonly json?: string;
     readonly width?: number;
   } = {},
-): void {
+): Promise<void> {
   writeFileSync(join(dir, "train.json"), options.json ?? "{\"frames\":{}}\n");
   writeFileSync(
-    join(dir, "train.png"),
-    png(color, options.deflateLevel ?? 6, options.width, options.height),
+    join(dir, "train.webp"),
+    await webp(color, options.effort ?? 4, options.width, options.height),
   );
 }
 
@@ -117,41 +130,41 @@ describe("UI-atlas semantic freshness checker", () => {
 });
 
 describe("train-atlas semantic freshness checker", () => {
-  it("accepts different PNG encodings with identical color model and pixels", () => {
+  it("accepts different lossless WebP encodings with identical dimensions and pixels", async () => {
     const dirs = fixtureDirs();
-    writeTrainAtlas(dirs.generated, [10, 20, 30, 255], { deflateLevel: 0 });
-    writeTrainAtlas(dirs.committed, [10, 20, 30, 255], { deflateLevel: 9 });
+    await writeTrainAtlas(dirs.generated, [10, 20, 30, 255], { effort: 0 });
+    await writeTrainAtlas(dirs.committed, [10, 20, 30, 255], { effort: 6 });
 
-    expect(() => compareTrainAtlas(dirs.generated, dirs.committed)).not.toThrow();
+    await expect(compareTrainAtlas(dirs.generated, dirs.committed)).resolves.toBeUndefined();
   });
 
-  it("rejects a decoded-pixel mismatch", () => {
+  it("rejects a decoded-pixel mismatch", async () => {
     const dirs = fixtureDirs();
-    writeTrainAtlas(dirs.generated, [10, 20, 30, 255]);
-    writeTrainAtlas(dirs.committed, [11, 20, 30, 255]);
+    await writeTrainAtlas(dirs.generated, [10, 20, 30, 255]);
+    await writeTrainAtlas(dirs.committed, [11, 20, 30, 255]);
 
-    expect(() => compareTrainAtlas(dirs.generated, dirs.committed)).toThrow(
-      "train.png decoded pixels differ",
+    await expect(compareTrainAtlas(dirs.generated, dirs.committed)).rejects.toThrow(
+      "train.webp decoded pixels differ",
     );
   });
 
-  it("rejects deterministic JSON drift", () => {
+  it("rejects deterministic JSON drift", async () => {
     const dirs = fixtureDirs();
-    writeTrainAtlas(dirs.generated, [10, 20, 30, 255]);
-    writeTrainAtlas(dirs.committed, [10, 20, 30, 255], { json: "{\"frames\":{\"drift\":{}}}\n" });
+    await writeTrainAtlas(dirs.generated, [10, 20, 30, 255]);
+    await writeTrainAtlas(dirs.committed, [10, 20, 30, 255], { json: "{\"frames\":{\"drift\":{}}}\n" });
 
-    expect(() => compareTrainAtlas(dirs.generated, dirs.committed)).toThrow(
+    await expect(compareTrainAtlas(dirs.generated, dirs.committed)).rejects.toThrow(
       "train.json differs",
     );
   });
 
-  it("rejects image dimensions that differ", () => {
+  it("rejects image dimensions that differ", async () => {
     const dirs = fixtureDirs();
-    writeTrainAtlas(dirs.generated, [10, 20, 30, 255]);
-    writeTrainAtlas(dirs.committed, [10, 20, 30, 255], { width: 2 });
+    await writeTrainAtlas(dirs.generated, [10, 20, 30, 255]);
+    await writeTrainAtlas(dirs.committed, [10, 20, 30, 255], { width: 2 });
 
-    expect(() => compareTrainAtlas(dirs.generated, dirs.committed)).toThrow(
-      "train.png dimensions or color model differ",
+    await expect(compareTrainAtlas(dirs.generated, dirs.committed)).rejects.toThrow(
+      "train.webp dimensions or color model differ",
     );
   });
 });

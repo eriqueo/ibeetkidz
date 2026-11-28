@@ -61,7 +61,15 @@ import { colorFor } from "../livery-style.ts";
 import { asLiveryCoat, setLiveryColor, setLiveryTexture, type LiveryCoat } from "../car-tint.ts";
 import { attachUndoToast, type UndoToast } from "../undo-toast.ts";
 import { UndoRedoKeys } from "../undo-redo-keys.ts";
-import { UI_ATLAS_KEY, UI_SPRITES, TRACK_SPEED_WINDOW, loadUiSprites, measureContentBox, placeUiSprite } from "../ui-sprites.ts";
+import {
+  UI_ATLAS_KEY,
+  UI_SPRITES,
+  TRACK_SPEED_WINDOW,
+  loadUiSprites,
+  measureContentBox,
+  placeUiSprite,
+  type ContentBox,
+} from "../ui-sprites.ts";
 import {
   TRACK_JOB_BAR,
   TRACK_TOOLBAR_IDS,
@@ -98,12 +106,20 @@ import { CAR_BODY_RAIL_TOP, CAR_CREW_GEOMETRY, GROUND_RAIL_TOP, LOCO_RAIL_TOP, c
 const DROPPED_ART = import.meta.glob("../../assets/sprites/track3/*.png", {
   eager: true,
   query: "?url",
-  import: "default",
-}) as Record<string, string>;
+}) as Record<string, { default: string; contentBox?: ContentBox }>;
 
 function artKeyOf(path: string): string {
   const file = path.split("/").pop() ?? "";
   return `trk-${file.replace(/\.png$/i, "")}`;
+}
+
+const DROPPED_CONTENT_BOXES = new Map<string, ContentBox>();
+for (const [path, mod] of Object.entries(DROPPED_ART)) {
+  if (mod.contentBox) DROPPED_CONTENT_BOXES.set(artKeyOf(path), mod.contentBox);
+}
+
+function contentBoxOf(scene: Phaser.Scene, key: string): ContentBox {
+  return DROPPED_CONTENT_BOXES.get(key) ?? measureContentBox(scene, key);
 }
 
 /** One car of the train, as the view needs it. Mirrors `core.CarIdentity` —
@@ -408,10 +424,10 @@ export class TrackV3Scene extends Phaser.Scene {
     this.chromeSpawns = parseTrackChrome();
     // Delivered art first, so the generator below knows what to skip.
     const delivered = new Set<string>();
-    for (const [path, url] of Object.entries(DROPPED_ART)) {
+    for (const [path, mod] of Object.entries(DROPPED_ART)) {
       const key = artKeyOf(path);
       delivered.add(key);
-      if (!this.textures.exists(key)) this.load.image(key, url);
+      if (!this.textures.exists(key)) this.load.image(key, mod.default);
     }
     makeGreyboxTextures(this, delivered);
 
@@ -1326,7 +1342,7 @@ export class TrackV3Scene extends Phaser.Scene {
         // re-fitting it would cancel exactly that feedback.
         placeUiSprite(
           btn,
-          { states: {}, base: idle, content: measureContentBox(this, idle), stretch: false },
+          { states: {}, base: idle, content: contentBoxOf(this, idle), stretch: false },
           { x, y, width, height },
         );
         this.pressableImage(btn, idle, this.textures.exists(down) ? down : idle, fire);
@@ -1895,7 +1911,7 @@ export class TrackV3Scene extends Phaser.Scene {
       // floating half a car above it, detached — which is the exact fault the
       // lantern was drawn to fix in the NOW post. Measured, so a redelivered
       // lantern with different padding still lands where it should.
-      const base = (1 - measureContentBox(this, "trk-beat-lantern-low")[3]) * LANTERN_CANVAS;
+      const base = (1 - contentBoxOf(this, "trk-beat-lantern-low")[3]) * LANTERN_CANVAS;
       const roofY = top + base * S - k.lanternClearance * S;
       // The flick is on the BEAT, read off the transport position — four beats
       // to the bar — not off distance travelled like the bob. A beat lantern

@@ -302,6 +302,21 @@ figures below are the previous measurement.
 | `dist/` | 110 | 42,353,955 |
 | `dist-gh/` | 110 | 42,354,865 |
 
+### 2026-11-28 Re-baseline (Phase 1 live `3e16f3c` & Phase 2 candidate)
+
+- **Phase 1 (`3e16f3c`, live on `main` / GitHub Pages):** Consolidated `28` `ride-*-*.png` per-car rider files into `7` canonical `120×120` `ride-<station>.png` sprites with bounded `crewLayout` occlusion. `dist-gh/`: `102` files, `30,283,145` bytes. Playwright on `hwc-home`: `89 passed, 1 skipped` (opt-in `audio-stress.spec.ts`); GitHub Actions `asset-size` + `build-and-deploy` green, verified live at `https://eriqueo.github.io/ibeetkidz/` (byte-exact `index.html` sha256 `8f42c938...`, `index-WYze64wN.js` sha256 `b03480ac...`).
+- **Phase 2 (worktree `ibeetkidz-workshop`, pending push):**
+  - Open-car bodies cropped at build time (`vite-plugins/runtime-artwork.ts` + `src/game/alpha-bounds.ts`) with preserved `CANVAS_SIZE` origin: emitted `car-open-*.webp` bodies reduced from `56.25 MiB` decoded RGBA (`4 × 2560×1440`) to `34.22 MiB` (`22.03 MiB` GPU VRAM saved).
+  - UI multiatlas (`scripts/build_ui_atlas.py`): pruned `btn-yard-totrack-{idle,pressed}` (`114 -> 112` frames), switched to tightened MaxRects packing: `ui-atlas-0.webp` (`4094×4082`, `5,253,126` bytes) + `ui-atlas-1.webp` (`3917×3213`, `10,109,404` bytes), decoded RGBA down from `121.67 MiB` to `111.76 MiB` (`9.91 MiB` GPU VRAM saved; `scripts/ui-atlas-policy.json` ceiling tightened to `128 MiB`).
+  - Train atlas (`scripts/build_train_atlas.py`): converted `train.png` (`766,405` bytes) to lossless `train.webp` (`574,646` bytes; `191,759` bytes saved).
+  - Build-time `contentBox` metadata emitted for Track mode buttons & Beat Lantern; fixed `src/components/Workshop.tsx:294` React hook lint warning and mocked `Gain`/`WaveShaper` in `tests/unit/tone-sound-port.test.ts` (silencing `master limiter unavailable` stderr).
+  - `npm run typecheck`: `0` errors; `npm run lint`: `0` errors, `0` warnings; `npm test`: `54` files / `801` tests passed; `hwc-work` `PW_PORT=5298` E2E: `89 passed, 1 skipped`.
+
+| Phase 2 artifact | Files | Bytes |
+|---|---:|---:|
+| `dist/` | 102 | 30,007,112 |
+| `dist-gh/` | 102 | 30,007,232 |
+
 The image checker regenerates into a temporary directory and compares JSON and
 decoded PNG pixels. Regeneration uses the pinned Python requirements:
 
