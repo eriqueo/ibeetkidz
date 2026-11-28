@@ -122,7 +122,7 @@ export const CAR_SIDE_VOID = { x: 474, y: 280, w: 1612, h: 430 } as const;
  * hatch, and forcing both into one shared rect is the mistake this replaces.
  */
 export interface OpenCarAsset extends ImageAsset {
-  readonly front: ImageAsset;
+  readonly front: ImageAsset & { readonly origin: readonly [number, number] };
   readonly crew: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
   readonly floor: number;
   /**
@@ -155,10 +155,11 @@ const openCar = (
   key: `car-open-${type}`,
   // Static `new URL` literals, one per file — see the note in this module's
   // header on why these are never built from a template.
-  url: OPEN_CAR_URLS[`../assets/sprites/cars/car-open-${type}.png`] ?? "",
+  url: OPEN_CAR_URLS[`../assets/sprites/cars/car-open-${type}.png`]?.default ?? "",
   front: {
     key: `car-open-${type}-front`,
-    url: OPEN_CAR_URLS[`../assets/sprites/cars/car-open-${type}-front.png`] ?? "",
+    url: OPEN_CAR_URLS[`../assets/sprites/cars/car-open-${type}-front.png`]?.default ?? "",
+    origin: OPEN_CAR_URLS[`../assets/sprites/cars/car-open-${type}-front.png`]?.origin ?? [0.5, 0.5],
   },
   crew,
   floor,
@@ -170,8 +171,7 @@ const openCar = (
 const OPEN_CAR_URLS = import.meta.glob("../assets/sprites/cars/car-open-*.png", {
   eager: true,
   query: "?url",
-  import: "default",
-}) as Record<string, string>;
+}) as Record<string, { default: string; origin?: readonly [number, number] }>;
 
 export const CAR_OPEN_SPRITES = {
   boxcar: openCar("boxcar", { x: 990, y: 560, w: 850, h: 430 }, 1000, [38, 188, 2521, 1250]),

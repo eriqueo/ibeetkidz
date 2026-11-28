@@ -434,7 +434,7 @@ export class WorkshopScene extends BackgroundScene {
       // the livery ends up painted on the shape of the previous car type.
       if (this.carCoat) setLiveryTexture(this.carCoat, asset.key);
       if (this.carFront && this.textures.exists(open.front.key)) {
-        this.carFront.setTexture(open.front.key);
+        this.carFront.setTexture(open.front.key).setOrigin(...open.front.origin);
       }
       // AFTER the texture lands, not before: how much livery a car takes
       // depends on whether it is one of AR-060's already-painted bodies, and
@@ -463,11 +463,10 @@ export class WorkshopScene extends BackgroundScene {
   // ── the layered field: car sprite + chalkboard in its void ─────────────────
   private buildCarLayer(): void {
     // AR-060's near lip — the part of the OPEN car that must draw in front of
-    // the crew's legs. Same canvas and same transform as the body, so it needs
-    // no registration of its own.
+    // the crew's legs. Its origin preserves the body alignment after trimming.
     this.carFront = this.add
       .image(0, 0, CAR_OPEN_SPRITES[DEFAULT_CAR_TYPE].front.key)
-      .setOrigin(0.5)
+      .setOrigin(...CAR_OPEN_SPRITES[DEFAULT_CAR_TYPE].front.origin)
       .setDepth(DEPTH_RIDER + 0.06)
       .setVisible(false);
     // Always constructed on the preloaded default, then corrected by `showCar`:
