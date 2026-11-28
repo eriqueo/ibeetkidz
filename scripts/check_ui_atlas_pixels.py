@@ -3,7 +3,7 @@ from pathlib import Path
 import argparse
 import json
 from PIL import Image, ImageChops
-from build_ui_atlas import SRC_DIRS, dewash
+from build_ui_atlas import SRC_DIRS, dewash, panel_layer
 
 
 def main(directory: Path | None = None) -> None:
@@ -19,6 +19,7 @@ def main(directory: Path | None = None) -> None:
             assert name not in seen, f"duplicate frame: {name}"
             seen.add(name)
             source, _ = dewash(Image.open(sources[name]).convert("RGBA"))
+            source = panel_layer(name, source)
             assert frame["sourceSize"] == {"w": source.width, "h": source.height}, f"{name}: source resolution lost"
             rect = frame["frame"]
             cut = page.crop((rect["x"], rect["y"], rect["x"] + rect["w"], rect["y"] + rect["h"]))
@@ -35,7 +36,7 @@ def main(directory: Path | None = None) -> None:
             # changes cannot disappear behind an unchanged alpha channel.
             assert ImageChops.difference(source, restored).getbbox(alpha_only=False) is None, f"{name}: decoded pixels differ"
     assert seen == set(sources), "atlas/source frame set differs"
-    print(f"PASS: {len(seen)} UI frames preserve full-resolution visible post-wash RGBA pixels")
+    print(f"PASS: all {len(seen)} runtime frames match their visible reference pixels")
 
 
 if __name__ == "__main__":

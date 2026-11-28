@@ -7,6 +7,7 @@
 // (Workshop.tsx listeners), so the hexagonal boundary holds and the EventBus is
 // the only bridge.
 import Phaser from "phaser";
+import plateCuts from "../assets/plate-cuts.json";
 import { EventBus } from "./EventBus.ts";
 import { headerPlateField, WORKSHOP_TOOL_MODAL } from "./scene-layout.ts";
 import { MIN_TOUCH_PX } from "./game-dimensions.ts";
@@ -369,6 +370,7 @@ export abstract class BaseToolPanel extends Phaser.GameObjects.Container {
   private built = false;
   /** The painted machine face (AR-050/AR-051), once `mountPlate` finds it. */
   protected plateImg?: Phaser.GameObjects.Image | undefined;
+  private plateHousing?: Phaser.GameObjects.Image;
   private plateDef?: UiSpriteDef | undefined;
   private plateHeightScale = 1;
 
@@ -527,6 +529,10 @@ export abstract class BaseToolPanel extends Phaser.GameObjects.Container {
     this.shadow.setVisible(false);
     this.plateDef = def;
     this.plateHeightScale = heightScale;
+    if (key === "panel-keys" || key === "panel-magic") {
+      this.plateHousing = this.scene.add.image(0, 0, UI_ATLAS_KEY, "panel-voice");
+      this.add(this.plateHousing);
+    }
     this.plateImg = this.scene.add.image(0, 0, UI_ATLAS_KEY, def.base);
     this.add(this.plateImg);
     // The plate joins the container late; `layoutSharedChrome` deliberately
@@ -554,6 +560,7 @@ export abstract class BaseToolPanel extends Phaser.GameObjects.Container {
       height: f.height * this.plateHeightScale,
     });
     const left = img.x - (img.width / 2) * img.scaleX;
+    this.plateHousing?.setPosition(img.x, img.y).setScale(img.scaleX, img.scaleY);
     const top = img.y - (img.height / 2) * img.scaleY;
     const iw = img.width * img.scaleX;
     const ih = img.height * img.scaleY;
@@ -1400,12 +1407,7 @@ export class MagicToolPanel extends BaseToolPanel {
  *  the slate fills the screen and these four tiles are cut out and stacked up
  *  its right-hand side. */
 const MELODY_DECK = {
-  tiles: [
-    { x: 62, y: 1004, w: 266, h: 426 },
-    { x: 330, y: 1004, w: 260, h: 426 },
-    { x: 591, y: 1004, w: 231, h: 426 },
-    { x: 826, y: 1004, w: 254, h: 426 },
-  ],
+  tiles: plateCuts["panel-editor"].tiles,
   knobWobble: { x: 215, y: 1144, d: 200 },
   knobCrunch: { x: 466, y: 1144, d: 200 },
   fader: { x: 688, y0: 1049, y1: 1258, w: 67, slotW: 26 },
@@ -1682,7 +1684,7 @@ export class MelodyEditorPanel extends BaseToolPanel {
     // The four control tiles, cut from the plate, stacked up the right side at
     // one scale so their painted glyphs and recesses stay round.
     const D = MELODY_DECK;
-    const k = (field.h - gap * (D.tiles.length + 1)) / (D.tiles.length * D.tiles[0].h);
+    const k = (field.h - gap * (D.tiles.length + 1)) / D.tiles.reduce((sum, tile) => sum + tile.h, 0);
     const colW = Math.max(...D.tiles.map((t) => t.w)) * k;
     const colX = field.x + field.w - gap - colW;
     const tileAt = D.tiles.map((t, n) => ({

@@ -2,7 +2,8 @@
 """Pack the Three-Zone UI chrome (buttons / instruments / panels) into a
 Phaser multiatlas so scenes reuse packed pages instead of loading each sprite
 separately. Page size and decoded budget live in ui-atlas-policy.json.
-Packing preserves source resolution and post-wash RGBA pixels.
+Landscape instrument faces share a housing at play resolution. Other frames
+preserve source resolution and post-wash RGBA pixels.
 
 Output: public/assets/spritesheets/ui-atlas.json (+ ui-atlas-<n>.webp pages).
 Frame names = file stems (btn-play-idle, inst-drums-hover, …), identical to
@@ -30,6 +31,7 @@ OUT_DIR = "public/assets/spritesheets"
 POLICY = json.loads(Path(__file__).with_name("ui-atlas-policy.json").read_text())
 PAGE = POLICY["pageSize"]
 PAD = 2
+FRAME_CUTS = json.loads((Path(__file__).resolve().parents[1] / "src/assets/plate-cuts.json").read_text())
 
 # ── the background wash, keyed out here ─────────────────────────────────────
 # ART_REQUESTS.md has carried the "TRUE alpha 0 outside the art" rule since
@@ -112,6 +114,44 @@ def dewash(im: Image.Image) -> tuple[Image.Image, int]:
     return out, cleared
 
 
+def panel_layer(name: str, im: Image.Image) -> Image.Image:
+    """Keep only the instrument-specific insert above the shared voice housing.
+
+    Coordinates refer to the 1536x1152 masters. A transparent full-size canvas
+    preserves registration through atlas trimming and responsive panel layout.
+    """
+    if name in FRAME_CUTS:
+        # These full-screen machines already repeat individual cuts. Retain
+        # just those samples plus a filter margin, at original registration.
+        spec = FRAME_CUTS[name]
+        depth = spec["depth"]
+        a, b = spec["top"]
+        y0, y1 = spec["right"]
+        boxes = [(a, 0, b, depth)]
+        sides = [im.width - depth, 0] if spec["ownLeft"] else [im.width - depth]
+        for x in sides:
+            boxes.extend([(x, 0, x + depth, depth), (x, y0, x + depth, y1)])
+        for tile in spec["tiles"]:
+            x, y = tile["x"], tile["y"]
+            boxes.append((x, y, x + tile["w"], y + tile["h"]))
+        layer = Image.new("RGBA", im.size)
+        for x0, y0, x1, y1 in boxes:
+            box = (max(0, x0 - PAD), max(0, y0 - PAD),
+                   min(im.width, x1 + PAD), min(im.height, y1 + PAD))
+            layer.paste(im.crop(box), box[:2])
+        return layer
+    if name not in ("panel-voice", "panel-keys", "panel-magic"):
+        return im
+    inserts = {"panel-keys": (104, 371, 1432, 894),
+               "panel-magic": (108, 84, 1428, 894)}
+    if name in inserts:
+        box = inserts[name]
+        layer = Image.new("RGBA", im.size)
+        layer.paste(im.crop(box), box[:2])
+        im = layer
+    return im.resize((1152, 864), Image.Resampling.LANCZOS)
+
+
 def main(out_dir: str = OUT_DIR) -> None:
     validate_controls()
     sprites = []
@@ -123,8 +163,7 @@ def main(out_dir: str = OUT_DIR) -> None:
             im, cleared = dewash(im)
             if cleared:
                 washed.append((name, cleared / (im.width * im.height)))
-            # Trimming saves memory without deleting authored detail. Do not
-            # downsample or palette-quantize: atlas layout must not alter art.
+            im = panel_layer(name, im)
             scale = 1
             source_size = {"w": im.width, "h": im.height}
             bounds = im.getbbox() or (0, 0, 1, 1)

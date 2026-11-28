@@ -16,6 +16,7 @@
 // Only edges that border the plate's main field are used, so the repeats form
 // one continuous border. Interim until AR-081's wide plates land.
 import Phaser from "phaser";
+import cuts from "../assets/plate-cuts.json";
 import { UI_ATLAS_KEY, UI_SPRITES, hasUiFrame } from "./ui-sprites.ts";
 
 export interface PlateFrameSpec {
@@ -151,12 +152,9 @@ export function buildPlateFrame(
 export const PERCUSSION_FRAME: PlateFrameSpec = {
   sprite: "panel-percussion",
   native: { w: 1536, h: 1152 },
-  depth: 135,
-  top: [441, 650],
-  right: [528, 715],
+  ...frameCuts("panel-percussion"),
   fieldInset: 118,
   margin: 34,
-  ownLeft: false, // the plate's left side is the lane rail, not the field
   fill: 0x212121,
 };
 
@@ -166,11 +164,13 @@ export const PERCUSSION_FRAME: PlateFrameSpec = {
 export const MELODY_FRAME: PlateFrameSpec = {
   sprite: "panel-editor",
   native: { w: 1152, h: 1536 },
-  depth: 150,
-  top: [480, 667],
-  right: [333, 560],
+  ...frameCuts("panel-editor"),
   fieldInset: 137,
   margin: 46,
-  ownLeft: true,
   fill: 0x1d3920,
 };
+
+function frameCuts(sprite: keyof typeof cuts) {
+  const { depth, ownLeft, top, right } = cuts[sprite];
+  return { depth, ownLeft, top: [top[0]!, top[1]!] as const, right: [right[0]!, right[1]!] as const };
+}
