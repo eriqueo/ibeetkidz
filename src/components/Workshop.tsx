@@ -314,10 +314,19 @@ export const Workshop: FC = () => {
   useEffect(() => {
     // Sequencer grid + transport (Phase 3).
     const onCell = ({ layerId, stepIndex }: { layerId: string; stepIndex: number; on: boolean }): void => {
-      const layer = activeLayers(projectRef.current).find((l) => l.id === layerId);
+      const project = getProject();
+      const layer = activeLayers(project).find((l) => l.id === layerId);
       if (!layer) return;
-      if (layer.kind === "drum") dispatch({ type: "toggleStep", layerId, index: stepIndex });
-      else dispatch({ type: "toggleNote", layerId, index: stepIndex, row: 0 });
+      if (layer.kind !== "drum") {
+        dispatch({ type: "toggleNote", layerId, index: stepIndex, row: 0 });
+        return;
+      }
+      const adding = layer.steps[stepIndex] === null;
+      dispatch({ type: "toggleStep", layerId, index: stepIndex });
+      const clip = project.clips[layer.clipId];
+      if (adding && !engine.isPlaying && !layer.muted && layer.volume > 0 && clip?.source.kind === "builtin") {
+        sound.play(clip, layer.volume);
+      }
     };
     const onInstrument = (kind: LaneKind, assetId: string): void => {
       const catalog = getBuiltin(assetId);

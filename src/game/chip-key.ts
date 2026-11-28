@@ -10,6 +10,29 @@ export const CHIP_KEY_INK = 0x2b2440;
  *  jumps about, but plainly not ready. */
 const DIM_ALPHA = 0.38;
 
+/** Return the cancellation used when a control is withdrawn mid-gesture. */
+export function bindChipPress(hit: Phaser.GameObjects.Rectangle, face: Phaser.GameObjects.Container, onPress: () => void): () => void {
+  let owner: Phaser.Input.Pointer | null = null;
+  const cancel = () => {
+    owner = null;
+    face.setScale(1);
+  };
+  hit.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
+    if (owner) return;
+    owner = pointer;
+    face.setScale(0.95);
+  });
+  hit.on("pointerout", (pointer: Phaser.Input.Pointer) => {
+    if (pointer === owner) cancel();
+  });
+  hit.on("pointerup", (pointer: Phaser.Input.Pointer) => {
+    if (pointer !== owner) return;
+    cancel();
+    if (!pointer.wasCanceled) onPress();
+  });
+  return cancel;
+}
+
 export interface ChipKeyOptions {
   /** Scene-graph name of the tap area, the e2e handle. */
   readonly name: string;
@@ -27,6 +50,7 @@ export class ChipKey {
   private readonly word: Phaser.GameObjects.Text | null;
   private readonly hit: Phaser.GameObjects.Rectangle;
   private enabled = true;
+  private readonly cancelPress: () => void;
 
   constructor(scene: Phaser.Scene, private readonly opts: ChipKeyOptions, depth: number) {
     this.face = scene.add.graphics();
@@ -39,17 +63,7 @@ export class ChipKey {
     if (this.word) kids.push(this.word);
     kids.push(this.hit);
     this.container = scene.add.container(0, 0, kids).setDepth(depth);
-    // Armed press, like every other control: a lift that began elsewhere does
-    // nothing.
-    let armed = false;
-    this.hit.on("pointerdown", () => { armed = true; this.container.setScale(0.95); });
-    this.hit.on("pointerout", () => { armed = false; this.container.setScale(1); });
-    this.hit.on("pointerup", () => {
-      this.container.setScale(1);
-      if (!armed || !this.enabled) return;
-      armed = false;
-      opts.onPress();
-    });
+    this.cancelPress = bindChipPress(this.hit, this.container, opts.onPress);
     this.hit.setInteractive({ useHandCursor: true });
   }
 
@@ -78,7 +92,10 @@ export class ChipKey {
     this.enabled = enabled;
     this.container.setAlpha(enabled ? 1 : DIM_ALPHA);
     if (enabled) this.hit.setInteractive({ useHandCursor: true });
-    else this.hit.disableInteractive();
+    else {
+      this.cancelPress();
+      this.hit.disableInteractive();
+    }
   }
 
   get isEnabled(): boolean {
@@ -86,6 +103,7 @@ export class ChipKey {
   }
 
   setVisible(shown: boolean): void {
+    if (!shown) this.cancelPress();
     this.container.setVisible(shown);
   }
 

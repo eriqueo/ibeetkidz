@@ -1111,10 +1111,10 @@ export class ToneSoundPort implements SoundPort {
 
   // ── Playback ───────────────────────────────────────────────────────────
 
-  play(clip: Clip): void {
+  play(clip: Clip, volume = 1): void {
     void this.resolveClip(clip, this.tempoBpm).then((buf) => {
       if (!buf) return;
-      const player = new Tone.Player({ url: buf, context: this.liveCtx }).toDestination();
+      const player = new Tone.Player({ url: buf, context: this.liveCtx, volume: Tone.gainToDb(volume) }).toDestination();
       this.liveVoices.add(player);
       player.onstop = () => {
         this.liveVoices.delete(player);

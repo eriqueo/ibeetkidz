@@ -86,7 +86,7 @@ export interface SoundPort {
   getBufferDuration(bufferId: BufferId): number | null;
 
   /** Trigger a clip once, now. */
-  play(clip: Clip): void;
+  play(clip: Clip, volume?: number): void;
 
   /** Resolve any asynchronous sample/effect work needed before a transport
    *  schedule is committed. Idempotent and cached by the adapter. The engine

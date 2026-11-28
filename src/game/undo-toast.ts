@@ -14,6 +14,7 @@
 // means it cannot drift between them.
 import Phaser from "phaser";
 import { EventBus } from "./EventBus.ts";
+import { bindChipPress } from "./chip-key.ts";
 
 const FACE = 0xe9d7ac;
 const EDGE = 0x2b2440;
@@ -33,6 +34,7 @@ export class UndoToast {
   private readonly actionText: Phaser.GameObjects.Text;
   private readonly hit: Phaser.GameObjects.Rectangle;
   private shown = false;
+  private readonly cancelPress: () => void;
 
   /** `action` / `name`: the same chip can make a different one-tap offer —
    *  the starter beat's START EMPTY uses it (see `attachStarterOffer`). */
@@ -57,16 +59,7 @@ export class UndoToast {
       .setAlpha(0)
       .setVisible(false);
 
-    this.hit.setInteractive({ useHandCursor: true });
-    // Armed press/release, matching every other control in these scenes: a
-    // pointerup that began somewhere else must not trigger an undo.
-    let armed = false;
-    this.hit.on("pointerdown", () => { armed = true; this.container.setScale(0.97); });
-    this.hit.on("pointerout", () => { armed = false; this.container.setScale(1); });
-    this.hit.on("pointerup", () => {
-      this.container.setScale(1);
-      if (!armed) return;
-      armed = false;
+    this.cancelPress = bindChipPress(this.hit, this.container, () => {
       this.hide();
       this.onUndo();
     });
@@ -85,6 +78,7 @@ export class UndoToast {
     this.layout();
     if (this.shown) return;
     this.shown = true;
+    this.hit.setInteractive({ useHandCursor: true });
     this.container.setVisible(true);
     this.scene.tweens.killTweensOf(this.container);
     this.scene.tweens.add({ targets: this.container, alpha: 1, duration: FADE_MS });
@@ -93,13 +87,13 @@ export class UndoToast {
   hide(): void {
     if (!this.shown) return;
     this.shown = false;
+    this.cancelPress();
+    this.hit.disableInteractive();
     this.scene.tweens.killTweensOf(this.container);
     this.scene.tweens.add({
       targets: this.container,
       alpha: 0,
       duration: FADE_MS,
-      // Invisible objects take no input in Phaser, so this is also what stops
-      // the chip leaving a phantom tap target behind after it withdraws.
       onComplete: () => this.container.setVisible(false),
     });
   }
@@ -143,7 +137,7 @@ export class UndoToast {
     this.actionText.setFontSize(Math.round(fs * 1.25)).setPosition(0, h * 0.20);
     // Generous target — this is the rescue control, so it is forgiving to hit.
     this.hit.setPosition(0, 0).setSize(w, h * 1.15);
-    this.hit.setInteractive({ useHandCursor: true }); // re-arm for the new size
+    if (this.shown) this.hit.setInteractive({ useHandCursor: true });
   }
 
   destroy(): void {
