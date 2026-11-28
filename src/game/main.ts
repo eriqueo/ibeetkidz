@@ -5,7 +5,7 @@
 // driven entirely by `SceneSwitch`.
 import Phaser from "phaser";
 import { GAME_DESIGN_SIZE } from "./game-dimensions.ts";
-import { configureDrawingBuffer } from "./rendering.ts";
+import { avoidDuplicateImageUploads, configureDrawingBuffer } from "./rendering.ts";
 
 export function startGame(parent: HTMLElement): Phaser.Game {
   return new Phaser.Game({
@@ -24,7 +24,10 @@ export function startGame(parent: HTMLElement): Phaser.Game {
     // restate a derived fact and invite the two drifting apart — if the pixel
     // policy ever changes, it changes HERE, once.
     pixelArt: true,
-    callbacks: { postBoot: (game) => configureDrawingBuffer(game, () => window.devicePixelRatio) },
+    callbacks: { postBoot: (game) => {
+      avoidDuplicateImageUploads(game);
+      configureDrawingBuffer(game, () => window.devicePixelRatio);
+    } },
     scale: {
       // FIT a fixed 16:9 design resolution into the container, letterboxing and
       // centring so the whole scene stays on-screen (and fills mobile viewports

@@ -59,7 +59,7 @@ export const BootGate: FC<{ onStarted: () => void }> = ({ onStarted }) => {
         disabled={phase === "busy"}
         onClick={start}
       >
-        {phase === "failed" ? "▶ TRY AGAIN" : "▶ TAP TO START"}
+        {phase === "busy" ? "Opening your game…" : phase === "failed" ? "▶ TRY AGAIN" : "▶ TAP TO START"}
       </button>
     </div>
   );

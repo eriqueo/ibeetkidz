@@ -65,6 +65,17 @@ body {
   height: 100vh;
 }
 
+.game-opening {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  color: var(--ink);
+  font: 1.25rem var(--font-display);
+}
+
 #boot-oops,
 #storage-notice {
   max-width: 22ch;

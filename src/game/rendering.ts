@@ -1,6 +1,25 @@
 import Phaser from "phaser";
 import { drawingBufferSize } from "./game-dimensions.ts";
 
+/** Phaser 4.2 reapplies the pixel-art filter in TextureSource.init after
+ * createTextureFromSource already uploaded the image with that filter.
+ * Its setter resends every texel. Skip only identical nearest sampling on
+ * static images; dynamic sources and actual filter changes use Phaser. */
+export function avoidDuplicateImageUploads(game: Phaser.Game): void {
+  const renderer = game.renderer;
+  if (!("gl" in renderer)) return;
+  const setFilter = renderer.setTextureFilter;
+  renderer.setTextureFilter = function (texture, filter) {
+    if (filter === Phaser.Textures.FilterMode.NEAREST &&
+        texture.minFilter === this.gl.NEAREST && texture.magFilter === this.gl.NEAREST &&
+        (texture.pixels instanceof HTMLImageElement ||
+          (typeof ImageBitmap !== "undefined" && texture.pixels instanceof ImageBitmap))) {
+      return this;
+    }
+    return setFilter.call(this, texture, filter);
+  };
+}
+
 /** FIT owns the CSS size; baseSize owns physical pixels. Phaser 4 has no game
  * `resolution` config, so use its public size and camera APIs explicitly.
  * Permanent by design: the Canvas fallback retains its original resolution. */

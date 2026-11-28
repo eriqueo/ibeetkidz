@@ -10,15 +10,30 @@
 // spaces put their whole UI inside Phaser, and the surviving React overlays are
 // `pointer-events: none` toasts. Views must therefore keep their own wrapper
 // transparent and non-interactive, or they mask the canvas underneath.
-import { useLayoutEffect, useRef, type FC } from "react";
+import { useLayoutEffect, useRef, useState, type FC } from "react";
+import type Phaser from "phaser";
+import { EventBus } from "../game/EventBus.ts";
 import { ensureGame, refreshScale } from "../game/game-host.ts";
 
 export const GameCanvas: FC = () => {
   const hostRef = useRef<HTMLDivElement>(null);
+  const [painted, setPainted] = useState(false);
 
   useLayoutEffect(() => {
     const host = hostRef.current;
     if (!host) return;
+    let pending: Phaser.Scene | undefined;
+    const firstFrame = () => {
+      pending = undefined;
+      setPainted(true);
+      EventBus.off("current-scene-ready", onReady);
+    };
+    const onReady = (scene: Phaser.Scene) => {
+      pending?.events.off("render", firstFrame);
+      pending = scene;
+      scene.events.once("render", firstFrame);
+    };
+    EventBus.on("current-scene-ready", onReady);
     // useLayoutEffect, not useEffect: the ScaleManager measures this element at
     // boot and a 0x0 measurement makes Scale.FIT oscillate forever. By layout
     // time it is in the document with its real size.
@@ -34,6 +49,8 @@ export const GameCanvas: FC = () => {
     host.addEventListener("pointerenter", refreshScale);
     host.addEventListener("pointerdown", refreshScale, true); // touch: no hover
     return () => {
+      EventBus.off("current-scene-ready", onReady);
+      pending?.events.off("render", firstFrame);
       resizeObserver.disconnect();
       host.removeEventListener("pointerenter", refreshScale);
       host.removeEventListener("pointerdown", refreshScale, true);
@@ -41,18 +58,18 @@ export const GameCanvas: FC = () => {
   }, []);
 
   return (
-    <div
-      ref={hostRef}
-      data-testid="game-canvas"
-      style={{
-        position: "absolute",
-        inset: 0,
-        // The game runs `transparent: true`, so this is what fills the FIT
-        // letterbox. It used to live on each view's wrapper, which now has to
-        // stay see-through.
-        background: "#000",
-        pointerEvents: "auto",
-      }}
-    />
+    <>
+      <div
+        ref={hostRef}
+        data-testid="game-canvas"
+        style={{
+          position: "absolute",
+          inset: 0,
+          background: "#000",
+          pointerEvents: "auto",
+        }}
+      />
+      {!painted && <div className="game-opening" role="status">Opening your game…</div>}
+    </>
   );
 };
