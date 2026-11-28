@@ -1,5 +1,5 @@
 """Build the enamel controls in the original Tiled registration boxes."""
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 
 # Optical bounds for the older plaques. Rich cards carry exact alpha bounds.
@@ -19,6 +19,28 @@ WORDS = {
 }
 INK, GOLD, CREAM = "#332939", "#d99c55", "#fff1c5"
 
+# Five-column station lettering. One source pixel is a full stroke, so a
+# caption survives the nearest-neighbour scale used by the game canvas.
+STATION_TYPE = {
+    "A":"0e11111f111111", "C":"0f10101010100f", "D":"1e11111111111e",
+    "E":"1f10101e10101f", "F":"1f10101e101010", "H":"1111111f111111",
+    "I":"0e04040404040e", "K":"11121418141211", "L":"1010101010101f",
+    "M":"111b1515111111", "N":"11191915131311", "O":"0e11111111110e",
+    "P":"1e11111e101010", "R":"1e11111e141211", "S":"0f10100e01011e",
+    "T":"1f040404040404", "W":"1111111515150a", "Y":"11110a04040404",
+    " ":"00000000000000",
+}
+
+
+def lettering(word):
+    image = Image.new("RGBA",(6*len(word)-1,7))
+    for i,char in enumerate(word):
+        for y,row in enumerate(bytes.fromhex(STATION_TYPE[char])):
+            for x in range(5):
+                if row & (16 >> x):
+                    image.putpixel((6*i+x,y),(255,241,197,255))
+    return image
+
 
 def symbol(word):
     tile = Image.new("RGBA", (28, 20))
@@ -27,10 +49,14 @@ def symbol(word):
         for x, a, b, color in [(2, 5, 2, CREAM), (10, 2, 5, GOLD), (18, 5, 2, CREAM)]:
             d.polygon([(x,a),(x+8,b),(x+8,b+12),(x,a+12)], fill=color)
     elif word in ("RIDE", "NEW CAR"):
-        d.rectangle((3,4,10,14), fill=CREAM)
+        d.rectangle((2,3,11,5), fill=GOLD)
+        d.rectangle((3,5,10,14), fill=CREAM)
+        d.rectangle((5,6,8,9), fill=INK)
         d.rectangle((11,8,22,14), fill=GOLD)
         d.rectangle((18,4,21,8), fill=GOLD)
-        for x in (4,16): d.ellipse((x,13,x+5,18), fill=CREAM)
+        for x in (4,16):
+            d.ellipse((x,13,x+5,18), fill=CREAM)
+            d.point((x+2,15),fill=INK)
     elif word in ("TRACK", "TO YARD", "YARD"):
         for y in (5,10,15): d.line((4,y,24,y), fill=GOLD,width=2)
         for x in (7,21): d.line((x,2,x,18), fill=CREAM,width=3)
@@ -78,10 +104,7 @@ def control_face(name, source):
     icon = symbol(word)
     size = (39,28) if wide else (35,25)
     face.alpha_composite(icon.resize(size,Image.Resampling.NEAREST),(9 if wide else (width-size[0])//2,top+(13 if wide else 6)))
-    font = ImageFont.load_default_imagefont()
-    label = Image.new("RGBA",(len(word)*6,11))
-    ImageDraw.Draw(label).text((0,0),word,font=font,fill=CREAM)
-    label = label.crop(label.getbbox())
+    label = lettering(word)
     room = width-(55 if wide else 10)
     scale = min(room/label.width,(17 if wide else 12)/label.height)
     label = label.resize((round(label.width*scale),round(label.height*scale)),Image.Resampling.NEAREST)
