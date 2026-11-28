@@ -17,7 +17,6 @@ import json
 import os
 from pathlib import Path
 from validate_ar069_controls import validate as validate_controls
-from control_faces import control_face
 
 SRC_DIRS = [
     "src/assets/sprites/buttons",
@@ -164,7 +163,7 @@ def main(out_dir: str = OUT_DIR) -> None:
             im, cleared = dewash(im)
             if cleared:
                 washed.append((name, cleared / (im.width * im.height)))
-            im = control_face(name, panel_layer(name, im))
+            im = panel_layer(name, im)
             scale = 1
             source_size = {"w": im.width, "h": im.height}
             bounds = im.getbbox() or (0, 0, 1, 1)
