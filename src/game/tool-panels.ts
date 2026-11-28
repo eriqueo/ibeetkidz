@@ -7,6 +7,7 @@
 // (Workshop.tsx listeners), so the hexagonal boundary holds and the EventBus is
 // the only bridge.
 import Phaser from "phaser";
+import { bindRelease } from "./chip-key.ts";
 import plateCuts from "../assets/plate-cuts.json";
 import { EventBus } from "./EventBus.ts";
 import { headerPlateField, WORKSHOP_TOOL_MODAL } from "./scene-layout.ts";
@@ -151,6 +152,7 @@ export class PanelButton {
   private captioned = false;
   private captionCols = 0;
 
+  resetPress?: () => void;
   private fill: number;
 
   constructor(
@@ -167,7 +169,7 @@ export class PanelButton {
     // adult who can read, could not tell what any of them did (2026-09-21).
     // `captionCols` is the longest caption in the rack, so every tile in it
     // sets its word at ONE size instead of each shrinking to its own length.
-    opts: { face?: string; tintFace?: boolean; bakedLabel?: boolean; icon?: string | null; caption?: string; captionCols?: number } = {},
+    opts: { onRelease?: boolean; face?: string; tintFace?: boolean; bakedLabel?: boolean; icon?: string | null; caption?: string; captionCols?: number } = {},
   ) {
     this.fill = fill;
     this.bg = scene.add.rectangle(0, 0, 10, 10, fill).setStrokeStyle(3, PANEL_EDGE);
@@ -204,15 +206,23 @@ export class PanelButton {
     this.hit = new Phaser.Geom.Rectangle(-5, -5, 10, 10);
     this.container.setInteractive(this.hit, Phaser.Geom.Rectangle.Contains);
     if (this.container.input) this.container.input.cursor = "pointer";
+    const pressFace = () => {
+      // Keep release controls' hit rectangles stable around their painted edge.
+      if (!opts.onRelease) this.container.setScale(0.94);
+      if (this.face) this.face.setFrame(this.pressedFrame());
+      else this.bg.setFillStyle(0xffffff, 0.18);
+    };
+    if (opts.onRelease) {
+      this.resetPress = bindRelease(this.container, () => { if (this.enabled) onPress(); }, (pressed) => {
+        if (pressed) pressFace();
+        else this.rest();
+      });
+      return;
+    }
     this.container
       .on("pointerdown", () => {
         if (!this.enabled) return;
-        this.container.setScale(0.94);
-        // The pressed art IS the feedback, so no wash over it. A keycap calls
-        // that state `seated` (it drops into its socket) and a plaque calls it
-        // `pressed`; either way it is the one frame that is not the base.
-        if (this.face) this.face.setFrame(this.pressedFrame());
-        else this.bg.setFillStyle(0xffffff, 0.18);
+        pressFace();
         onPress();
       })
       .on("pointerup", () => this.rest())
@@ -397,8 +407,8 @@ export abstract class BaseToolPanel extends Phaser.GameObjects.Container {
     // ✕ looked right and DONE did not, because a square keycap contain-fitted
     // into a wide slot shrinks to a small square with the word hanging off both
     // ends of it. The real plaque is drawn wide, which is why it can be.
-    this.closeBtn = new PanelButton(scene, "✕", () => EventBus.emit("tool-closed"), 0x7a2540, { face: "btn-panel-close", bakedLabel: true });
-    this.doneBtn = new PanelButton(scene, "DONE", () => this.onDone(), 0x2a5c2a, { face: "btn-panel-done", bakedLabel: true });
+    this.closeBtn = new PanelButton(scene, "✕", () => EventBus.emit("tool-closed"), 0x7a2540, { onRelease: true, face: "btn-panel-close", bakedLabel: true });
+    this.doneBtn = new PanelButton(scene, "DONE", () => this.onDone(), 0x2a5c2a, { onRelease: true, face: "btn-panel-done", bakedLabel: true });
     this.closeBtn.container.setName(`workshop-tool:${toolId}:close`);
     this.doneBtn.container.setName(`workshop-tool:${toolId}:done`);
     // Both ways out sit with room round them, so their tap areas reach the
@@ -414,6 +424,14 @@ export abstract class BaseToolPanel extends Phaser.GameObjects.Container {
       this.closeBtn.container,
       this.doneBtn.container,
     ]);
+  }
+
+  override setVisible(value: boolean): this {
+    if (!value) {
+      this.closeBtn?.resetPress?.();
+      this.doneBtn?.resetPress?.();
+    }
+    return super.setVisible(value);
   }
 
   /** What DONE means for this tool. The default is the honest one: a panel that

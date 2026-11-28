@@ -276,6 +276,15 @@ export const Workshop: FC = () => {
     if (hasAbandonedTake) sound.cancelRecording();
   }, [sound]);
 
+  useEffect(() => {
+    const dismiss = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape" || event.repeat || event.defaultPrevented) return;
+      if (voicePhase.current === "idle" && keysPhase.current === "idle") sceneRef.current?.dismissPanel();
+    };
+    window.addEventListener("keydown", dismiss);
+    return () => window.removeEventListener("keydown", dismiss);
+  }, []);
+
   // Open/close the Phaser tool panel; release the theremin whenever a tool closes.
   useEffect(() => {
     sceneRef.current?.setActiveTool(openTool);

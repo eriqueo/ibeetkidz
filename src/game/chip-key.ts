@@ -12,15 +12,19 @@ const DIM_ALPHA = 0.38;
 
 /** Return the cancellation used when a control is withdrawn mid-gesture. */
 export function bindChipPress(hit: Phaser.GameObjects.Rectangle, face: Phaser.GameObjects.Container, onPress: () => void): () => void {
+  return bindRelease(hit, onPress, (pressed) => face.setScale(pressed ? 0.95 : 1));
+}
+
+export function bindRelease(hit: Phaser.Events.EventEmitter, onPress: () => void, feedback?: (pressed: boolean) => void): () => void {
   let owner: Phaser.Input.Pointer | null = null;
   const cancel = () => {
     owner = null;
-    face.setScale(1);
+    feedback?.(false);
   };
   hit.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
     if (owner) return;
     owner = pointer;
-    face.setScale(0.95);
+    feedback?.(true);
   });
   hit.on("pointerout", (pointer: Phaser.Input.Pointer) => {
     if (pointer === owner) cancel();

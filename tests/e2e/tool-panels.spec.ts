@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
   screenshotNamedPhaserObject,
+  namedPhaserPoint,
   tapNamedPhaserObject,
 } from "./phaser-pixels.ts";
 
@@ -177,6 +178,25 @@ test("every instrument character's panel opens and closes cleanly", async ({ pag
     .poll(() => page.evaluate(() => (window as any).__ibeetkidz_test__.getScene().boardVisible))
     .toBe(true);
   expect(crashes, crashes.join(" | ")).toEqual([]);
+});
+
+test("sliding off DONE keeps the editor open and Escape returns to the car", async ({ page }) => {
+  await openWorkshop(page);
+  await emit(page, "workshop-open-tool", "beat-grid");
+  await expect.poll(() => activeTool(page)).toBe("beat-grid");
+  const done = await namedPhaserPoint(page, "workshop-tool:beat-grid:done");
+  await page.mouse.move(done.x, done.y);
+  await page.mouse.down();
+  await page.mouse.move(2, 2, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => activeTool(page)).toBe("beat-grid");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => activeTool(page)).toBeNull();
+  await emit(page, "workshop-open-board");
+  const boardOpen = () => page.evaluate(() => (window as any).__ibeetkidz_test__.getScene().boardVisible);
+  await expect.poll(boardOpen).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect.poll(boardOpen).toBe(false);
 });
 
 for (const viewport of [

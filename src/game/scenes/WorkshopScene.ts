@@ -26,6 +26,7 @@
 // `setCarType` command remains live because choosing a different shape while an
 // empty car is already on the bench changes that car rather than adding one.)
 import Phaser from "phaser";
+import { bindRelease } from "../chip-key.ts";
 import { BackgroundScene } from "./BackgroundScene.ts";
 import { EventBus } from "../EventBus.ts";
 import { attachStarterOffer, attachUndoToast, type UndoToast } from "../undo-toast.ts";
@@ -298,6 +299,7 @@ export class WorkshopScene extends BackgroundScene {
   private boardModal: Phaser.GameObjects.Container | undefined;
   private boardBackdrop: Phaser.GameObjects.Rectangle | undefined;
   private boardSounds: Phaser.GameObjects.Container | undefined;
+  private cancelBackdropPress?: () => void;
   private boardDone: PanelButton | undefined;
   private boardOpen = false;
   // The paint rack: one plate, one Graphics for all the chips (redrawn only on
@@ -494,8 +496,8 @@ export class WorkshopScene extends BackgroundScene {
       .setInteractive();
     // Tapping outside the board closes it — the forgiving way out, alongside
     // the explicit chip. (Eric: "then you click okay when you're ready".)
-    this.boardBackdrop.on("pointerup", () => this.closeBoard());
-    this.board = this.add.image(0, 0, UI_ATLAS_KEY, UI_SPRITES["sequencer-chalkboard"]!.base);
+    this.cancelBackdropPress = bindRelease(this.boardBackdrop, () => this.closeBoard());
+    this.board = this.add.image(0, 0, UI_ATLAS_KEY, UI_SPRITES["sequencer-chalkboard"]!.base).setInteractive();
     this.boardSounds = this.makeBoardChip(
       "SOUNDS",
       "workshop-board:sounds",
@@ -507,7 +509,7 @@ export class WorkshopScene extends BackgroundScene {
       "DONE",
       () => this.closeBoard(),
       0x2a5c2a,
-      { face: "btn-panel-done", bakedLabel: true },
+      { onRelease: true, face: "btn-panel-done", bakedLabel: true },
     );
     this.boardDone.container.setName("workshop-board:done");
     this.boardModal = this.add
@@ -566,8 +568,15 @@ export class WorkshopScene extends BackgroundScene {
    *  object with an invisible parent, so the full-screen backdrop stops
    *  swallowing taps on the car the moment the popup closes. */
   private closeBoard(): void {
+    this.cancelBackdropPress?.();
+    this.boardDone?.resetPress?.();
     this.boardOpen = false;
     this.boardModal?.setVisible(false);
+  }
+
+  dismissPanel(): void {
+    if (this.activeTool) EventBus.emit("tool-closed");
+    else if (this.boardOpen) this.closeBoard();
   }
 
   /** Exposed for the e2e bridge: is the sequencer popup on screen? */
