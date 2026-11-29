@@ -92,6 +92,8 @@ export const Workshop: FC = () => {
   const voicePhase = useRef<RecPhase>("idle");
   const keysPhase = useRef<RecPhase>("idle");
 
+  const liveries = useMemo(() => carLiveries(project.parts), [project.parts]);
+
   // Sequencer model (the boxcar grid) — unchanged from Phase 3.
   const model = useMemo<WorkshopModel>(() => ({
     lanes: layers.map((layer) => {
@@ -142,21 +144,20 @@ export const Workshop: FC = () => {
       return crew;
     })(),
     carType: part.carType,
-    // The LCD shows WHICH car this is — its name and its livery mark, the same
-    // mark the Yard paints on its flank. That pairing is the only thing that
-    // teaches a kid what the mark means; the readout previously said a
-    // hardcoded "SONG 001" that nothing ever updated.
     carName: part.name,
-    livery: carLiveries(project.parts).get(part.id) ?? 0,
-    // What the paint rack may NOT offer. Derived from the library rather than
-    // tracked, so it is right the moment a car is added, deleted or repainted.
+    livery: liveries.get(part.id) ?? 0,
     colorOwners: project.parts
       .filter((p) => p.id !== part.id)
-      .map((p) => ({ color: p.color, partId: p.id })),
+      .map((p) => ({
+        color: p.color,
+        partId: p.id,
+        number: (liveries.get(p.id) ?? 0) + 1,
+        carType: p.carType,
+      })),
     selectedLayerId: selectedLayer,
     tempoBpm: project.tempoBpm,
     carCount: project.parts.length,
-  }), [layers, project.clips, part.carType, part.name, part.id, project.parts, selectedLayer, project.tempoBpm]);
+  }), [layers, project.clips, part.carType, part.name, part.id, project.parts, liveries, selectedLayer, project.tempoBpm]);
 
   // Tool-panel model — derived from the store + the transient take state above.
   const toolModel = useMemo<ToolModel>(() => {

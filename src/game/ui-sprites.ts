@@ -96,8 +96,15 @@ function panelDef(id: string, content: ContentBox): UiSpriteDef {
 
 /** The full Three-Zone UI sprite manifest, keyed by base id (= Tiled `sprite`). */
 export const UI_SPRITES: Readonly<Record<string, UiSpriteDef>> = {
-  // Workshop top-bar: the New Car plaque (nav plaques are the shared set below).
+  // Workshop top-bar & wall controls.
   "btn-newcar": buttonDef("btn-newcar", { content: [0.098, 0.179, 0.901, 0.81] }),
+  "btn-workshop-paint": buttonDef("btn-workshop-paint", { content: [0.0781, 0.0234, 0.9219, 0.9766] }),
+  "paint-pot-rim": {
+    states: { base: "paint-pot-rim" },
+    base: "paint-pot-rim",
+    content: [0.0352, 0.0312, 0.9648, 0.9688],
+    stretch: false,
+  },
   // AR-016: sends the finished car off to the Yard (slide-out + nav).
   "btn-send-to-yard": buttonDef("btn-send-to-yard", { content: [0.099, 0.179, 0.901, 0.811] }),
   // Car-type picker tiles (shown in the dropdown the New Car button toggles).
@@ -106,9 +113,14 @@ export const UI_SPRITES: Readonly<Record<string, UiSpriteDef>> = {
   "btn-picker-hopper": pickerDef("hopper", [0.018, 0.225, 0.982, 0.748]),
   "btn-picker-flatcar": pickerDef("flatcar", [0.036, 0.261, 0.964, 0.714]),
   // Transport controls are shared by Workshop + Track. The rich AR-069 cards
-  // use the accepted source registrations; PLAY retains its separate artwork.
+  // use the accepted source registrations; Wave 1 brass cards cover UNDO, REDO,
+  // Yard scroll arrows, and PLAY.
+  "btn-undo": buttonDef("btn-undo", { content: [0.0762, 0.0234, 0.9219, 0.9766] }),
+  "btn-redo": buttonDef("btn-redo", { content: [0.0762, 0.0234, 0.9219, 0.9766] }),
+  "btn-train-back": buttonDef("btn-train-back", { content: [0.0762, 0.0234, 0.9219, 0.9766] }),
+  "btn-train-on": buttonDef("btn-train-on", { content: [0.0762, 0.0234, 0.9219, 0.9766] }),
   "btn-transport-stop": trackControlDef("btn-transport-stop"),
-  "btn-transport-play": buttonDef("btn-transport-play", { content: [0.18, 0.155, 0.841, 0.833] }),
+  "btn-transport-play": buttonDef("btn-transport-play", { content: [0.0762, 0.0234, 0.9219, 0.9766] }),
   "btn-transport-loop": trackControlDef("btn-transport-loop"),
   "btn-transport-slow": trackControlDef("btn-transport-slow"),
   "btn-transport-fast": trackControlDef("btn-transport-fast"),
@@ -134,11 +146,11 @@ export const UI_SPRITES: Readonly<Record<string, UiSpriteDef>> = {
     content: [0.0449, 0.0215, 0.9922, 0.9961],
     stretch: false,
   },
-  // Yard bottom-bar action keycaps (baked labels — no captions).
-  "btn-yard-edit": buttonDef("btn-yard-edit"),
-  "btn-yard-hitch": buttonDef("btn-yard-hitch"),
-  "btn-yard-unhitch": buttonDef("btn-yard-unhitch"),
-  "btn-yard-delete": buttonDef("btn-yard-delete"),
+  // Yard bottom-bar riveted brass action cards (matching CLEAR).
+  "btn-yard-edit": buttonDef("btn-yard-edit", { content: [0.0742, 0.0234, 0.9238, 0.9766] }),
+  "btn-yard-hitch": buttonDef("btn-yard-hitch", { content: [0.0703, 0.0234, 0.9297, 0.9766] }),
+  "btn-yard-unhitch": buttonDef("btn-yard-unhitch", { content: [0.0723, 0.0234, 0.9277, 0.9766] }),
+  "btn-yard-remove": buttonDef("btn-yard-remove", { content: [0.0742, 0.0234, 0.9258, 0.9766] }),
   // Cross-scene navigation: rich MAP card and existing landscape plaques.
   // The unchanged plaques retain their measured solid-alpha content boxes.
   // Only MAP has pressed art so far (ART_REQUESTS AR-006 covers the rest).

@@ -96,7 +96,16 @@ import { bpmAtX, xForBpm, type SliderRail } from "../speed-slider.ts";
 import { SendSongPanel, type SendUiState } from "../send-panel.ts";
 import { trackCarActionChoices, type TrackCarActionKind } from "../track-car-actions.ts";
 import { openCarChooser } from "../car-chooser.ts";
-import { CAR_BODY_RAIL_TOP, CAR_CREW_GEOMETRY, GROUND_RAIL_TOP, LOCO_RAIL_TOP, crewLayout } from "../track-car-art.ts";
+import { CAR_CREW_GEOMETRY, GROUND_RAIL_TOP, LOCO_RAIL_TOP, crewLayout } from "../track-car-art.ts";
+import {
+  TRACK_CAR_BODY_KEY as CAR_BODY_KEY,
+  TRACK_CAR_NAMEPLATE as NAMEPLATE,
+  TRACK_CAR_W as CAR_W,
+  TRACK_CAR_WHEEL_AT as WHEEL_AT,
+  TRACK_CAR_WHEEL_R as WHEEL_R,
+  TRACK_TARP_COVER_KEY as TARP_COVER_KEY,
+  cropTrackCarBodyRail as cropBodyRail,
+} from "../track-car-sprites.ts";
 
 /**
  * Real art, if any has been delivered. Vite resolves this at build time, so an
@@ -144,49 +153,10 @@ interface TrackChromeObject extends Phaser.GameObjects.GameObject {
   disableInteractive(): this;
 }
 
-/** Body art per car type. The art is drawn WITHOUT wheels so they can turn, and
- *  with its bottom edge on the railhead — so a body is placed by putting its
- *  origin at (0.5, 1) on the contact point and nothing has to be measured. */
-const CAR_BODY_KEY: Readonly<Record<CarType, string>> = {
-  boxcar: "trk-car-boxcar",
-  tanker: "trk-car-tanker",
-  hopper: "trk-car-hopper",
-  flatcar: "trk-car-flatcar",
-};
-
-/** Show a body-shaped image without the rail strip its canvas carries. */
-function cropBodyRail(img: Phaser.GameObjects.Image, carType: CarType): void {
-  img.setCrop(0, 0, img.width, CAR_BODY_RAIL_TOP[carType]);
-}
-
-const TARP_COVER_KEY: Readonly<Record<CarType, string>> = {
-  boxcar: "trk-tarp-cover-boxcar",
-  tanker: "trk-tarp-cover-tanker",
-  hopper: "trk-tarp-cover-hopper",
-  flatcar: "trk-tarp-cover-flatcar",
-};
-
 // ── HOW A CAR SAYS WHICH CAR IT IS ─────────────────────────────────────────
-// It used to say it with a 170 x 68 rounded slab of livery colour and a 44 px
-// number stamped on the flank. That is 30 % of a 300 px car: it covered the
-// door, the ironwork and the painted nameplate the art already carries, so the
-// only thing you could see of a boxcar was the sticker on it.
-//
-// The channels are now the ones the ART already offers:
-//
-//   COLOUR  the WHOLE car wears its livery — the body's own silhouette drawn a
-//           second time in that colour and composited back over itself. Shading,
-//           not a repaint: every plank, rivet and shadow still reads underneath,
-//           and not one pixel of new art is needed. `car-tint.ts` owns the
-//           technique, so the Workshop's car and this one cannot drift apart.
-//   NUMBER  small, on the blank nameplate all four bodies are drawn with.
-/** The sounding car is lifted toward cream rather than ringed (`k.soundingLift`).
- *  Same technique, same silhouette, one more overlay — the era's own trick (a
- *  palette change), and it cannot cover the art the way a stroked outline
- *  around a plate did. */
-/** The blank nameplate every body carries, measured off the delivered art: all
- *  four types put a ~104 x 45 panel a little over 100 px above the railhead. */
-const NAMEPLATE = { cy: -108, fontPx: 30 } as const;
+// Colour coat overlays the car silhouette via `car-tint.ts`, and `NAMEPLATE`
+// labels the car number on the body nameplate (`CAR_BODY_KEY`, `cropBodyRail`,
+// and `TARP_COVER_KEY` live in `track-car-sprites.ts` shared with YardScene).
 
 // ── THE TRAIN IS ONE TRAIN ──────────────────────────────────────────────────
 // It was a repeating frieze: the world was laid out in bar order forever, so a
@@ -295,15 +265,7 @@ const DEPTH = {
   hud: 10,
 } as const;
 
-const CAR_W = 300;
-/** Where the axles sit in a car body, as a fraction of its width — measured off
- *  the arches the frame art is drawn with (centres at 24% and 76% of a 300 px
- *  canvas) rather than guessed. It was 0.28, which stood the wheels a little
- *  outside their own arches. */
-const WHEEL_AT = 73 / CAR_W;
-/** Distance between the axles, as a fraction of a bar, in a 640 px bar. */
 const WHEELBASE_BARS = (CAR_W * WHEEL_AT * 2) / 640;
-const WHEEL_R = 30;
 
 /**
  * The locomotive's wheels, as offsets from its centre in its own 380 px art.
@@ -977,15 +939,21 @@ export class TrackV3Scene extends Phaser.Scene {
     this.speedRail = rail;
     const groove = this.add.graphics().setDepth(DEPTH.hud + 1);
     const length = rail.x1 - rail.x0;
-    // A recessed brass slot in the house palette: brass lip, dark well, and a
-    // tick under every 20 bpm so the travel reads as a scale, not a bar.
-    groove.fillStyle(0x1a1526, 1).fillRect(rail.x0 - 18, rail.y - 17, length + 36, 34);
-    groove.fillStyle(0xb8862b, 1).fillRect(rail.x0 - 15, rail.y - 14, length + 30, 28);
-    groove.fillStyle(0x2a1d24, 1).fillRect(rail.x0 - 9, rail.y - 8, length + 18, 16);
-    groove.fillStyle(0x4a3326, 1).fillRect(rail.x0 - 9, rail.y + 5, length + 18, 3);
+    // Bevelled riveted brass rail slot with warm gold rivets and calibrated ticks.
+    groove.fillStyle(0x1a1526, 1).fillRoundedRect(rail.x0 - 24, rail.y - 20, length + 48, 40, 10);
+    groove.fillStyle(0x8e621c, 1).fillRoundedRect(rail.x0 - 20, rail.y - 16, length + 40, 32, 8);
+    groove.fillStyle(0xd4a44a, 1).fillRect(rail.x0 - 16, rail.y - 14, length + 32, 3);
+    groove.fillStyle(0x231924, 1).fillRoundedRect(rail.x0 - 10, rail.y - 9, length + 20, 18, 4);
+    groove.fillStyle(0x5a3e28, 1).fillRect(rail.x0 - 8, rail.y + 5, length + 16, 3);
+    // Brass end-cap studs
+    for (const ex of [rail.x0 - 14, rail.x1 + 14]) {
+      groove.fillStyle(0x2b2440, 1).fillCircle(ex, rail.y, 7);
+      groove.fillStyle(0xf6c954, 1).fillCircle(ex, rail.y - 1, 5);
+    }
     for (let bpm = MIN_BPM; bpm <= MAX_BPM; bpm += 20) {
       const x = Math.round(xForBpm(bpm, rail));
-      groove.fillStyle(0x4a2f1c, 1).fillRect(x - 2, rail.y + 24, 4, 14);
+      groove.fillStyle(0x2b2440, 1).fillRect(x - 3, rail.y + 22, 6, 16);
+      groove.fillStyle(0x9a6d2e, 1).fillRect(x - 1, rail.y + 23, 3, 13);
     }
 
     const def = UI_SPRITES["fader-handle"];
@@ -1118,6 +1086,7 @@ export class TrackV3Scene extends Phaser.Scene {
         .image(0, 0, UI_ATLAS_KEY, def.base)
         .setName(name)
         .setOrigin(0.5)
+        .setTint(0xd8b47c)
         .setDepth(DEPTH.hud + 3);
       placeUiSprite(key, def, rect);
       this.pressableAtlas(key, def, () => void EventBus.emit("track-toolbar-toggled", toolbar));
@@ -1135,7 +1104,9 @@ export class TrackV3Scene extends Phaser.Scene {
     this.toolbarToggleText[toolbar] = this.add
       .text(rect.x, rect.y, "HIDE", {
         fontFamily: "'Press Start 2P', monospace",
-        color: "#33302b",
+        color: "#ffe9b0",
+        stroke: "#1a1526",
+        strokeThickness: 5,
       })
       .setName(`track-display:toolbar-${toolbar}`)
       .setOrigin(0.5)

@@ -40,8 +40,9 @@ import { parseTiledLayer, type TiledSpawn } from "../TiledParser.ts";
 import { placeSpawn } from "../TiledSceneAdapter.ts";
 import { spawnUiLayer, relayoutUiLayer, type UiElement } from "../ui-scene.ts";
 import { UI_ATLAS_KEY, UI_SPRITES, contentHitRect, hasUiFrame, hitRectContains, placeUiSprite, type UiSpriteDef, type ContentBox } from "../ui-sprites.ts";
+import { MIN_TOUCH_PX } from "../game-dimensions.ts";
 import { drawGlyph } from "../car-livery.ts";
-import { CHIP_EDGE, colorFor, glyphFor, hexToInt, inkOn } from "../livery-style.ts";
+import { CHIP_EDGE, colorFor, glyphFor, hexToInt, inkOn, inkOnCss } from "../livery-style.ts";
 import { asLiveryCoat, setLiveryColor, setLiveryTexture, type LiveryCoat } from "../car-tint.ts";
 import workshopMap from "../../assets/maps/workshop.json";
 import { CAR_COLORS } from "../../core/car-identity.ts";
@@ -97,18 +98,9 @@ export interface WorkshopModel {
    *  editing is what makes the mark mean something on a siding later. */
   readonly carName: string;
   readonly livery: number;
-  /**
-   * Which OTHER car wears each taken livery colour, by car id.
-   *
-   * It used to be a bare list of colours, and the rack drew a ✕ through each
-   * one: "this is spoken for, you may not have it". But a colour with an owner
-   * is not a dead chip — it is that CAR, sitting right there on the rack, and
-   * every screen already teaches the kid that the colour IS the car. So the
-   * chip became the way back into it, which is what Eric asked for: tap your
-   * red car's red and the red car opens. That needs the owner's id, not just
-   * the fact that somebody owns it.
-   */
-  readonly colorOwners: readonly { color: string; partId: string }[];
+  /** Other cars wearing a livery colour — shown as clearly numbered medallions
+   *  inside the 2x5 Paint Box so tapping them opens that car. */
+  readonly colorOwners: readonly { color: string; partId: string; number: number; carType: CarType }[];
   readonly selectedLayerId: string | null;
   readonly tempoBpm: number;
   /** How many cars the LIBRARY holds. The New Car picker needs it to tell a kid
@@ -254,8 +246,37 @@ export class WorkshopScene extends BackgroundScene {
   private tempoText: Phaser.GameObjects.Text | undefined;
   private liveryMark: Phaser.GameObjects.Graphics | undefined;
   private lcdRect: { x: number; y: number; width: number; height: number } | undefined;
-  // Car-type picker dropdown (toggled by the New Car button).
+  // Wall-mounted PAINT trigger + framed 2x5 steampunk Paint-Pot tray modal.
+  private paintBtn: Phaser.GameObjects.Container | undefined;
+  private paintBtnImg: Phaser.GameObjects.Image | undefined;
+  private paintBtnBadgeG: Phaser.GameObjects.Graphics | undefined;
+  private paintBtnBadgeTxt: Phaser.GameObjects.Text | undefined;
+  private paintBtnHit: Phaser.GameObjects.Rectangle | undefined;
+  private cancelPaintBtnPress?: () => void;
+  private paintModal: Phaser.GameObjects.Container | undefined;
+  private paintBackdrop: Phaser.GameObjects.Rectangle | undefined;
+  private cancelPaintBackdropPress?: () => void;
+  private paintFrameG: Phaser.GameObjects.Graphics | undefined;
+  private paintTitle: Phaser.GameObjects.Text | undefined;
+  private paintHint: Phaser.GameObjects.Text | undefined;
+  private paintClose: PanelButton | undefined;
+  private paintPots: {
+    color: string;
+    container: Phaser.GameObjects.Container;
+    well: Phaser.GameObjects.Graphics;
+    rim: Phaser.GameObjects.Image | null;
+    badgeG: Phaser.GameObjects.Graphics;
+    badgeTxt: Phaser.GameObjects.Text;
+    hit: Phaser.GameObjects.Rectangle;
+    cancelPress?: () => void;
+  }[] = [];
+  private paintOpen = false;
+  // Framed Car-type picker popover (toggled by the New Car button).
   private carPicker: Phaser.GameObjects.Container | undefined;
+  private pickerBackdrop: Phaser.GameObjects.Rectangle | undefined;
+  private cancelPickerBackdropPress?: () => void;
+  private pickerFrameG: Phaser.GameObjects.Graphics | undefined;
+  private pickerClose: PanelButton | undefined;
   private pickerTiles: { type: CarType; img: Phaser.GameObjects.Image; caption: Phaser.GameObjects.Text; def: UiSpriteDef }[] = [];
   private pickerTitle: Phaser.GameObjects.Text | undefined;
   private pickerOpen = false;
@@ -302,12 +323,6 @@ export class WorkshopScene extends BackgroundScene {
   private cancelBackdropPress?: () => void;
   private boardDone: PanelButton | undefined;
   private boardOpen = false;
-  // The paint rack: one plate, one Graphics for all the chips (redrawn only on
-  // layout or model change), and an invisible hit zone per chip.
-  private rackPlate: Phaser.GameObjects.Graphics | undefined;
-  private rackChips: Phaser.GameObjects.Graphics | undefined;
-  private rackHits: Phaser.GameObjects.Rectangle[] = [];
-  private rackCells: { x: number; y: number; w: number; h: number }[] = [];
   /** The board's slate surface in screen px — the grid's mount rect. */
   private slateRect = { x: 0, y: 0, w: 0, h: 0 };
   /** The car's open interior in screen px — where the crew stands. */
@@ -560,6 +575,8 @@ export class WorkshopScene extends BackgroundScene {
   /** Open the board on a lane. Selecting it is what makes "tap the drummer, edit
    *  the drums" true rather than "tap anyone, get the same board". */
   private openBoard(layerId: string | null): void {
+    this.closePaintBox();
+    this.closeCarPicker();
     this.boardOpen = true;
     this.boardModal?.setVisible(true);
     if (layerId) EventBus.emit("workshop-layer-selected", layerId);
@@ -580,7 +597,14 @@ export class WorkshopScene extends BackgroundScene {
 
   dismissPanel(): void {
     if (this.activeTool) EventBus.emit("tool-closed");
+    else if (this.paintOpen) this.closePaintBox();
+    else if (this.pickerOpen) this.closeCarPicker();
     else if (this.boardOpen) this.closeBoard();
+  }
+
+  /** Exposed for automated screenshots/e2e: is the Paint Box popup on screen? */
+  get paintBoxVisible(): boolean {
+    return this.paintOpen;
   }
 
   /** Exposed for the e2e bridge: is the sequencer popup on screen? */
@@ -823,10 +847,9 @@ export class WorkshopScene extends BackgroundScene {
   private departCar(): void {
     if (this.departing || !this.car) return;
     this.departing = true;
-    // What leaves is the CAR and everyone riding it. The board is a popup over
-    // the whole screen now, so sliding it sideways would read as the furniture
-    // falling off the wall; it is simply closed.
     this.closeBoard();
+    this.closePaintBox();
+    this.closeCarPicker();
     const targets: Phaser.GameObjects.GameObject[] = [this.car];
     if (this.carCoat) targets.push(this.carCoat.fill);
     if (this.carFront) targets.push(this.carFront);
@@ -857,19 +880,17 @@ export class WorkshopScene extends BackgroundScene {
       (element.image ?? element.hit)?.setName(`workshop-control:${element.spawn.id}`);
     }
 
-    // CAR + SPEED LCD: dark-plum text on a cream chip drawn over the panel.
-    //
-    // The top line used to read a hardcoded "SONG 001" that nothing ever
-    // updated. It is now the ACTIVE CAR's name, with its livery glyph drawn
-    // beside it in its livery colour — the same glyph, in the same colour, that
-    // the car wears in the Yard. That is what teaches the mapping: a kid sees
-    // "this mark" while editing "this car", and later picks "this mark" out of
-    // twelve on a siding. A cream chip nobody has ever connected to anything is
-    // scenery; this is the connection.
+    // Recessed dark-espresso & riveted brass LCD gauge anchored to `lcd-transport`.
     this.lcdChip = this.add.graphics().setDepth(9);
     this.liveryMark = this.add.graphics().setDepth(11);
-    this.songText = this.add.text(0, 0, "", LCD_STYLE).setOrigin(0.5).setDepth(11);
-    this.tempoText = this.add.text(0, 0, "SPEED 120", LCD_STYLE).setOrigin(0.5).setDepth(11);
+    const gaugeStyle: Phaser.Types.GameObjects.Text.TextStyle = {
+      fontFamily: "'Press Start 2P', monospace",
+      fontSize: "18px",
+      color: "#ffe9b0",
+      letterSpacing: 2,
+    };
+    this.songText = this.add.text(0, 0, "", gaugeStyle).setOrigin(0.5).setDepth(11);
+    this.tempoText = this.add.text(0, 0, "SPEED 120", { ...gaugeStyle, color: "#ffd166" }).setOrigin(0.5).setDepth(11);
   }
 
   // Re-anchor chrome sprites + LCD (chip + text) after a resize.
@@ -884,154 +905,334 @@ export class WorkshopScene extends BackgroundScene {
     const lcd = this.chromeSpawns.find((s) => s.id === "lcd-transport");
     if (lcd && this.songText && this.tempoText && this.lcdChip) {
       const p = placeSpawn(lcd, r, { width, height });
-      const rad = Math.min(p.height * 0.28, 18);
+      const rad = Math.min(p.height * 0.22, 16);
+      const lx = p.x - p.width / 2;
+      const ly = p.y - p.height / 2;
+      const bevel = Math.max(3, Math.round(p.height * 0.045));
       this.lcdChip
         .clear()
-        .fillStyle(LCD_CREAM, 1)
-        .fillRoundedRect(p.x - p.width / 2, p.y - p.height / 2, p.width, p.height, rad)
-        .lineStyle(Math.max(2, p.height * 0.04), 0x2b2440, 1)
-        .strokeRoundedRect(p.x - p.width / 2, p.y - p.height / 2, p.width, p.height, rad);
-      const fs = Math.max(10, Math.round(p.height * 0.26));
-      this.songText.setPosition(p.x, p.y - p.height * 0.24).setFontSize(fs);
-      this.tempoText.setPosition(p.x, p.y + p.height * 0.24).setFontSize(fs);
+        .fillStyle(0x16111c, 1)
+        .fillRoundedRect(lx - bevel, ly - bevel, p.width + bevel * 2, p.height + bevel * 2, rad + bevel)
+        .fillStyle(0x8e621c, 1)
+        .fillRoundedRect(lx, ly, p.width, p.height, rad)
+        .lineStyle(Math.max(2, bevel * 0.6), 0xd4a44a, 1)
+        .strokeRoundedRect(lx + 1, ly + 1, p.width - 2, p.height - 2, rad)
+        .fillStyle(0x21191d, 1)
+        .fillRoundedRect(lx + bevel, ly + bevel, p.width - bevel * 2, p.height - bevel * 2, Math.max(4, rad - bevel));
+      const rRad = Math.max(3, bevel * 0.65);
+      for (const [rx, ry] of [
+        [lx + bevel * 2.1, ly + bevel * 2.1],
+        [lx + p.width - bevel * 2.1, ly + bevel * 2.1],
+        [lx + bevel * 2.1, ly + p.height - bevel * 2.1],
+        [lx + p.width - bevel * 2.1, ly + p.height - bevel * 2.1],
+      ]) {
+        this.lcdChip.fillStyle(0xe2b13c, 1).fillCircle(rx!, ry!, rRad);
+      }
+      const fs = Math.max(10, Math.round(p.height * 0.23));
+      this.songText.setPosition(p.x + p.height * 0.14, p.y - p.height * 0.21).setFontSize(fs);
+      this.tempoText.setPosition(p.x, p.y + p.height * 0.22).setFontSize(fs);
       this.lcdRect = p;
       this.drawLiveryMark();
     }
   }
 
-  /** The active car's livery glyph, drawn on the LCD to the left of its name at
-   *  the same size the Yard draws it. Redrawn on resize AND on car change, so
-   *  the two are never out of step. */
+  /** The active car's livery glyph, drawn on the brass gauge to the left of `CAR N`. */
   private drawLiveryMark(): void {
     const g = this.liveryMark;
     const p = this.lcdRect;
     if (!g || !p || !this.songText) return;
     g.clear();
-    const r = Math.max(4, p.height * 0.11);
-    // Just left of the name, inside the chip.
+    const r = Math.max(5, p.height * 0.13);
     const cx = this.songText.x - this.songText.width / 2 - r * 1.9;
     const cy = this.songText.y;
     const color = colorFor(this.model.livery);
-    g.fillStyle(CHIP_EDGE, 1).fillCircle(cx, cy, r * 1.5);
-    g.fillStyle(hexToInt(color), 1).fillCircle(cx, cy, r * 1.32);
-    drawGlyph(g, glyphFor(this.model.livery), cx, cy, r * 0.82, inkOn(color));
+    g.fillStyle(0xd4a44a, 1).fillCircle(cx, cy, r * 1.52);
+    g.fillStyle(hexToInt(color), 1).fillCircle(cx, cy, r * 1.28);
+    drawGlyph(g, glyphFor(this.model.livery), cx, cy, r * 0.8, inkOn(color));
   }
 
-  // ── the paint rack (colour picker) ─────────────────────────────────────────
+  // ── the wall PAINT button + framed 2x5 Paint Box modal ─────────────────────
 
-  /** Twelve chips on a board. One Graphics draws all of them — the rack only
-   *  redraws on a layout or a model push, so there is nothing per-frame here —
-   *  and each chip carries an invisible rectangle for the tap. */
   private buildColorRack(): void {
-    this.rackPlate = this.add.graphics().setDepth(8);
-    this.rackChips = this.add.graphics().setDepth(9);
-    this.rackHits = CAR_COLORS.map((color) => {
+    // 1. Wall-mounted brass PAINT card + live enamel badge with car number.
+    const paintDef = UI_SPRITES["btn-workshop-paint"];
+    const hasArt = Boolean(paintDef && hasUiFrame(this, paintDef.base));
+    this.paintBtnImg = hasArt
+      ? this.add.image(0, 0, UI_ATLAS_KEY, paintDef!.base).setOrigin(0.5)
+      : undefined;
+    this.paintBtnBadgeG = this.add.graphics();
+    this.paintBtnBadgeTxt = this.add
+      .text(0, 0, "1", { fontFamily: "'Press Start 2P', monospace", color: "#ffe9b0" })
+      .setOrigin(0.5);
+    this.paintBtnHit = this.add
+      .rectangle(0, 0, 10, 10, 0xffffff, 0.001)
+      .setName("workshop-control:paint-button")
+      .setInteractive({ useHandCursor: true });
+    const btnKids: Phaser.GameObjects.GameObject[] = [];
+    if (this.paintBtnImg) btnKids.push(this.paintBtnImg);
+    btnKids.push(this.paintBtnBadgeG, this.paintBtnBadgeTxt, this.paintBtnHit);
+    this.paintBtn = this.add.container(0, 0, btnKids).setDepth(10);
+    this.cancelPaintBtnPress = bindRelease(
+      this.paintBtnHit,
+      () => this.togglePaintBox(),
+      (pressed) => {
+        this.paintBtn?.setScale(pressed ? 0.95 : 1);
+        if (this.paintBtnImg && paintDef) {
+          const next = pressed ? (paintDef.states["pressed"] ?? paintDef.base) : paintDef.base;
+          if (hasUiFrame(this, next)) this.paintBtnImg.setFrame(next);
+        }
+      },
+    );
+
+    // 2. Centered 2x5 steampunk Paint-Pot tray modal (hidden until tapped).
+    this.paintBackdrop = this.add
+      .rectangle(0, 0, 10, 10, 0x000000, 0.56)
+      .setOrigin(0)
+      .setInteractive();
+    this.cancelPaintBackdropPress = bindRelease(this.paintBackdrop, () => this.closePaintBox());
+    this.paintFrameG = this.add.graphics();
+    this.paintTitle = this.add
+      .text(0, 0, "PAINT THIS CAR", { ...LCD_STYLE, fontSize: "26px", color: LCD_PLUM })
+      .setOrigin(0.5);
+    this.paintHint = this.add
+      .text(0, 0, "TAP A NUMBERED POT TO SWITCH CARS", { ...LCD_STYLE, fontSize: "14px", color: "#6d5239" })
+      .setOrigin(0.5);
+    this.paintClose = new PanelButton(this, "✕", () => this.closePaintBox(), 0x7a2540, {
+      onRelease: true,
+      face: "btn-panel-close",
+      bakedLabel: true,
+    }).setMinHit(MIN_TOUCH_PX);
+    this.paintClose.container.setName("workshop-paint-box:close");
+
+    const rimDef = UI_SPRITES["paint-pot-rim"];
+    const hasRim = Boolean(rimDef && hasUiFrame(this, rimDef.base));
+
+    this.paintPots = CAR_COLORS.map((color, i) => {
+      const well = this.add.graphics();
+      const rim = hasRim ? this.add.image(0, 0, UI_ATLAS_KEY, rimDef!.base).setOrigin(0.5) : null;
+      const badgeG = this.add.graphics();
+      const badgeTxt = this.add
+        .text(0, 0, "", { fontFamily: "'Press Start 2P', monospace", fontSize: "14px", color: "#ffe9b0" })
+        .setOrigin(0.5);
       const hit = this.add
         .rectangle(0, 0, 10, 10, 0xffffff, 0.001)
-        .setDepth(10)
+        .setName(`workshop-paint-pot:${i}`)
         .setInteractive({ useHandCursor: true });
-      // Armed press, as everywhere else in this scene: Phaser delivers
-      // `pointerup` to whatever is under the pointer at release even when the
-      // press began elsewhere, so a bare `pointerup` here would repaint the car
-      // from a release that started on the car above.
-      let armed = false;
-      hit.on("pointerdown", () => { armed = true; });
-      hit.on("pointerout", () => { armed = false; });
-      hit.on("pointerup", () => {
-        if (!armed) return;
-        armed = false;
-        // A chip with an owner OPENS that car; a free chip paints this one.
-        // Both are "go to the car that is this colour" — for the free chip the
-        // car in question is the one already on the bench.
-        const owner = this.ownerOf(color);
-        if (owner) EventBus.emit("workshop-open-car", owner);
-        else EventBus.emit("workshop-car-color-picked", color);
-      });
-      return hit;
+      const kids: Phaser.GameObjects.GameObject[] = [well];
+      if (rim) kids.push(rim);
+      kids.push(badgeG, badgeTxt, hit);
+      const container = this.add.container(0, 0, kids);
+      const cancelPress = bindRelease(
+        hit,
+        () => this.pickPaintPot(color),
+        (pressed) => container.setScale(pressed ? 0.94 : 1),
+      );
+      return { color, container, well, rim, badgeG, badgeTxt, hit, cancelPress };
     });
+
+    this.paintModal = this.add
+      .container(0, 0, [
+        this.paintBackdrop,
+        this.paintFrameG,
+        this.paintTitle,
+        this.paintHint,
+        this.paintClose.container,
+        ...this.paintPots.map((p) => p.container),
+      ])
+      .setDepth(35)
+      .setVisible(false);
   }
 
-  /** The OTHER car wearing `color`, or null when the chip is free (or is this
-   *  car's own colour, which has no "other" owner and must not be openable —
-   *  tapping it would be a trip to where you already are). */
-  private ownerOf(color: string): string | null {
+  private pickPaintPot(color: string): void {
+    const mine = colorFor(this.model.livery).toLowerCase();
+    const isMine = color.toLowerCase() === mine;
+    const owner = this.ownerOf(color);
+    this.closePaintBox();
+    if (isMine) return;
+    if (owner) EventBus.emit("workshop-open-car", owner.partId);
+    else EventBus.emit("workshop-car-color-picked", color);
+  }
+
+  private togglePaintBox(): void {
+    if (this.paintOpen) {
+      this.closePaintBox();
+      return;
+    }
+    this.closeCarPicker();
+    this.closeBoard();
+    this.paintOpen = true;
+    this.paintModal?.setVisible(true);
+    this.layoutPaintBox();
+  }
+
+  private closePaintBox(): void {
+    this.cancelPaintBackdropPress?.();
+    this.cancelPaintBtnPress?.();
+    this.paintClose?.resetPress?.();
+    for (const p of this.paintPots) p.cancelPress?.();
+    this.paintOpen = false;
+    this.paintModal?.setVisible(false);
+  }
+
+  /** The OTHER car wearing `color`, if any. */
+  private ownerOf(color: string): { color: string; partId: string; number: number; carType: CarType } | null {
     const c = color.toLowerCase();
-    return this.model.colorOwners.find((o) => o.color.toLowerCase() === c)?.partId ?? null;
+    return this.model.colorOwners.find((o) => o.color.toLowerCase() === c) ?? null;
   }
 
   private layoutColorRack(): void {
     const r = this.backgroundRect;
-    if (r.width === 0 || !this.rackPlate) return;
-    const x0 = r.x + r.width * kw.rackX0;
-    const x1 = r.x + r.width * kw.rackX1;
-    const y0 = r.y + r.height * kw.rackY0;
-    const y1 = r.y + r.height * kw.rackY1;
-    const cols = Math.max(1, Math.round(kw.rackCols));
-    const rows = Math.ceil(CAR_COLORS.length / cols);
-    const cw = (x1 - x0) / cols;
-    const ch = (y1 - y0) / rows;
-    this.rackCells = CAR_COLORS.map((_, i) => ({
-      x: x0 + (i % cols) * cw,
-      y: y0 + Math.floor(i / cols) * ch,
-      w: cw,
-      h: ch,
-    }));
-    const pad = Math.min(cw, ch) * 0.3;
-    this.rackPlate
-      .clear()
-      .fillStyle(CHIP_EDGE, 0.94)
-      .fillRoundedRect(x0 - pad, y0 - pad, x1 - x0 + pad * 2, y1 - y0 + pad * 2, pad)
-      .lineStyle(Math.max(3, pad * 0.3), 0x8a6b3a, 1)
-      .strokeRoundedRect(x0 - pad, y0 - pad, x1 - x0 + pad * 2, y1 - y0 + pad * 2, pad);
-    this.rackHits.forEach((hit, i) => {
-      const c = this.rackCells[i];
-      if (c) hit.setPosition(c.x + c.w / 2, c.y + c.h / 2).setSize(c.w, c.h);
-    });
+    if (r.width === 0 || !this.paintBtn) return;
+    const cx = r.x + r.width * kw.paintBtnX;
+    const cy = r.y + r.height * kw.paintBtnY;
+    const btnSize = Math.max(MIN_TOUCH_PX * 1.4, r.height * kw.paintBtnSize);
+    this.paintBtn.setPosition(cx, cy);
+    const paintDef = UI_SPRITES["btn-workshop-paint"];
+    if (this.paintBtnImg && paintDef) {
+      placeUiSprite(this.paintBtnImg, paintDef, { x: 0, y: 0, width: btnSize, height: btnSize });
+    }
+    const hitSide = Math.max(btnSize, MIN_TOUCH_PX * 1.25);
+    this.paintBtnHit?.setSize(hitSide, hitSide).setPosition(0, 0);
     this.drawColorRack();
+    if (this.paintOpen) this.layoutPaintBox();
   }
 
-  /**
-   * Chip states, and why each is drawn the way it is.
-   *
-   * THIS car's colour wears a cream ring — the same "this one" mark the
-   * sounding car wears on the Track. Another car's colour wears a brass ring
-   * and its full strength, because it is now a DOOR to that car rather than a
-   * refusal: it used to be dimmed to 28% and struck through with a ✕, which was
-   * the honest drawing while the chip did nothing, and is a lie now that
-   * tapping it opens the car. Everything else is a plain full-strength chip.
-   *
-   * No text anywhere — the player is four.
-   */
   private drawColorRack(): void {
-    const g = this.rackChips;
-    if (!g || this.rackCells.length === 0) return;
-    const mine = colorFor(this.model.livery).toLowerCase();
-    g.clear();
-    CAR_COLORS.forEach((color, i) => {
-      const cell = this.rackCells[i];
-      if (!cell) return;
-      const inset = Math.min(cell.w, cell.h) * 0.16;
-      const x = cell.x + inset;
-      const y = cell.y + inset;
-      const w = cell.w - inset * 2;
-      const h = cell.h - inset * 2;
-      const rad = Math.min(w, h) * 0.24;
-      const edge = Math.max(3, Math.min(w, h) * 0.09);
-      const isMine = color.toLowerCase() === mine;
-      const owned = !isMine && this.ownerOf(color) !== null;
-      g.fillStyle(CHIP_EDGE, 1).fillRoundedRect(
-        x - edge, y - edge, w + edge * 2, h + edge * 2, rad + edge,
-      );
-      g.fillStyle(hexToInt(color), 1).fillRoundedRect(x, y, w, h, rad);
-      if (isMine || owned) {
-        g.lineStyle(edge * 1.4, isMine ? 0xffe9b0 : 0x8a6b3a, 1).strokeRoundedRect(
-          x - edge * 2, y - edge * 2, w + edge * 4, h + edge * 4, rad + edge * 2,
-        );
-      }
-    });
+    // Update live enamel color/number badge on the wall PAINT button.
+    const bg = this.paintBtnBadgeG;
+    const txt = this.paintBtnBadgeTxt;
+    if (bg && txt) {
+      const r = this.backgroundRect;
+      const btnSize = Math.max(MIN_TOUCH_PX * 1.4, r.height * kw.paintBtnSize || 180);
+      const bx = btnSize * 0.34;
+      const by = -btnSize * 0.34;
+      const rad = Math.max(20, btnSize * 0.17);
+      const color = colorFor(this.model.livery);
+      bg.clear()
+        .fillStyle(CHIP_EDGE, 1).fillCircle(bx, by, rad + 4)
+        .fillStyle(0xd4a44a, 1).fillCircle(bx, by, rad + 2)
+        .fillStyle(hexToInt(color), 1).fillCircle(bx, by, rad - 2);
+      txt
+        .setText(String(this.model.livery + 1))
+        .setColor(inkOnCss(color))
+        .setFontSize(Math.max(12, Math.round(rad * 0.92)))
+        .setPosition(bx, by);
+    }
+    if (this.paintOpen) this.drawPaintBoxPots();
   }
 
-  // ── car-type picker (toggled by the New Car button) ─────────────────────────
+  private paintPotDiameter = 150;
+
+  private layoutPaintBox(): void {
+    const r = this.backgroundRect;
+    if (r.width === 0 || !this.paintFrameG || !this.paintBackdrop) return;
+    const { width, height } = this.scale.gameSize;
+    this.paintBackdrop.setSize(width, height).setPosition(0, 0);
+
+    const pw = Math.min(r.width * 0.6, width * 0.72);
+    const ph = Math.min(r.height * 0.56, height * 0.64);
+    const px = r.x + r.width / 2 - pw / 2;
+    const py = r.y + r.height * 0.48 - ph / 2;
+    const drop = Math.max(8, Math.round(ph * 0.025));
+
+    this.paintFrameG
+      .clear()
+      .fillStyle(0x1a121f, 0.58).fillRoundedRect(px + drop, py + drop, pw, ph, 18)
+      .fillStyle(0xf4ead2, 1).fillRoundedRect(px, py, pw, ph, 18)
+      .lineStyle(6, 0x2b2440, 1).strokeRoundedRect(px, py, pw, ph, 18)
+      .lineStyle(5, 0xc6922c, 1).strokeRoundedRect(px + 12, py + 12, pw - 24, ph - 24, 12);
+    for (const [rx, ry] of [
+      [px + 24, py + 24],
+      [px + pw - 24, py + 24],
+      [px + 24, py + ph - 24],
+      [px + pw - 24, py + ph - 24],
+    ]) {
+      this.paintFrameG.fillStyle(0x2b2440, 1).fillCircle(rx!, ry!, 8);
+      this.paintFrameG.fillStyle(0xe2b13c, 1).fillCircle(rx!, ry!, 5);
+    }
+
+    this.paintTitle
+      ?.setPosition(px + pw / 2, py + ph * 0.115)
+      .setFontSize(Math.max(18, Math.round(ph * 0.056)));
+    this.paintHint
+      ?.setPosition(px + pw / 2, py + ph * 0.19)
+      .setText(this.model.colorOwners.length > 0 ? "TAP A NUMBERED POT TO SWITCH CARS" : "CHOOSE A PAINT COLOUR FOR THIS CAR")
+      .setFontSize(Math.max(11, Math.round(ph * 0.028)));
+    const closeSz = Math.max(66, ph * 0.11);
+    this.paintClose?.place(
+      { x: px + pw - closeSz * 1.25, y: py + closeSz * 0.25, w: closeSz, h: closeSz },
+      18,
+    );
+
+    const cols = 5;
+    const rows = 2;
+    const gridX = px + pw * 0.08;
+    const gridY = py + ph * 0.25;
+    const gridW = pw * 0.84;
+    const gridH = ph * 0.68;
+    const cw = gridW / cols;
+    const ch = gridH / rows;
+    this.paintPotDiameter = Math.min(cw * 0.74, ch * 0.72);
+
+    this.paintPots.forEach((pot, i) => {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      pot.container.setPosition(gridX + (col + 0.5) * cw, gridY + (row + 0.5) * ch);
+      const hitSize = Math.max(this.paintPotDiameter * 1.12, MIN_TOUCH_PX * 1.18);
+      pot.hit.setSize(hitSize, hitSize).setPosition(0, 0);
+    });
+    this.drawPaintBoxPots();
+  }
+
+  private drawPaintBoxPots(): void {
+    const mine = colorFor(this.model.livery).toLowerCase();
+    const d = this.paintPotDiameter;
+    const r = d * 0.42;
+    const rimDef = UI_SPRITES["paint-pot-rim"];
+
+    for (const pot of this.paintPots) {
+      const isMine = pot.color.toLowerCase() === mine;
+      const owner = isMine ? null : this.ownerOf(pot.color);
+      pot.well.clear();
+      if (isMine) {
+        pot.well.fillStyle(0xffd166, 0.35).fillCircle(0, 0, d * 0.56);
+        pot.well.lineStyle(5, 0xffe9b0, 1).strokeCircle(0, 0, d * 0.53);
+      } else if (owner) {
+        pot.well.lineStyle(4, 0x8e621c, 1).strokeCircle(0, 0, d * 0.51);
+      }
+      pot.well.fillStyle(0x1d1522, 1).fillCircle(0, 0, r * 1.08);
+      pot.well.fillStyle(hexToInt(pot.color), 1).fillCircle(0, 0, r);
+      // Glossy specular paint sheen so every pot looks like wet enamel paint.
+      pot.well.fillStyle(0xffffff, 0.34).fillEllipse(-r * 0.28, -r * 0.3, r * 0.45, r * 0.24);
+      if (pot.rim && rimDef) {
+        placeUiSprite(pot.rim, rimDef, { x: 0, y: 0, width: d, height: d });
+      }
+
+      pot.badgeG.clear();
+      if (isMine || owner) {
+        const num = isMine ? this.model.livery + 1 : owner!.number;
+        const badgeLabel = `CAR ${num}`;
+        const bw = Math.max(88, d * 0.72);
+        const bh = Math.max(28, d * 0.24);
+        const by = d * 0.26;
+        pot.badgeG
+          .fillStyle(0x2b2440, 1)
+          .fillRoundedRect(-bw / 2 - 2, by - bh / 2 - 2, bw + 4, bh + 4, 8)
+          .fillStyle(isMine ? 0xffe9b0 : 0xd4a44a, 1)
+          .fillRoundedRect(-bw / 2, by - bh / 2, bw, bh, 6);
+        pot.badgeTxt
+          .setVisible(true)
+          .setText(badgeLabel)
+          .setColor("#2b2440")
+          .setFontSize(Math.max(11, Math.round(bh * 0.5)))
+          .setPosition(0, by);
+      } else {
+        pot.badgeTxt.setVisible(false);
+      }
+    }
+  }
+
+  // ── framed car-type picker (toggled by the New Car button) ────────────────
   private bindPickerToggle(): void {
     const onToggle = (): void => this.toggleCarPicker();
     EventBus.on("toggle-car-picker", onToggle);
@@ -1039,77 +1240,119 @@ export class WorkshopScene extends BackgroundScene {
   }
 
   private buildCarPicker(): void {
+    this.pickerBackdrop = this.add
+      .rectangle(0, 0, 10, 10, 0x000000, 0.56)
+      .setOrigin(0)
+      .setInteractive();
+    this.cancelPickerBackdropPress = bindRelease(this.pickerBackdrop, () => this.closeCarPicker());
+    this.pickerFrameG = this.add.graphics();
+    this.pickerClose = new PanelButton(this, "✕", () => this.closeCarPicker(), 0x7a2540, {
+      onRelease: true,
+      face: "btn-panel-close",
+      bakedLabel: true,
+    }).setMinHit(MIN_TOUCH_PX);
+    this.pickerClose.container.setName("workshop-picker:close");
+
     this.pickerTiles = CAR_TYPES.map((type) => {
       const def = UI_SPRITES[`btn-picker-${type}`]!;
       const img = this.add.image(0, 0, UI_ATLAS_KEY, def.base).setOrigin(0.5).setInteractive({ useHandCursor: true });
-      // Arm on our OWN pointerdown, exactly as `ui-scene.ts` does for chrome:
-      // Phaser delivers `pointerup` to whatever is under the pointer at release
-      // even when the press began elsewhere, so a bare `pointerup` here could
-      // start a car from a release that began on the panel above.
       let armed = false;
       img.on("pointerdown", () => { armed = true; });
       img.on("pointerout", () => { armed = false; });
       img.on("pointerup", () => { if (armed) { armed = false; this.chooseCarType(type); } });
       const caption = this.add
-        .text(0, 0, PICKER_CAPTIONS[type], { ...LCD_STYLE, fontSize: "14px", color: LCD_PLUM })
+        .text(0, 0, PICKER_CAPTIONS[type], { ...LCD_STYLE, fontSize: "16px", color: LCD_PLUM })
         .setOrigin(0.5);
       return { type, img, caption, def };
     });
     this.pickerTitle = this.add
-      .text(0, 0, "START A NEW CAR", { ...LCD_STYLE, fontSize: "16px", color: LCD_PLUM })
+      .text(0, 0, "START A NEW CAR", { ...LCD_STYLE, fontSize: "22px", color: LCD_PLUM })
       .setOrigin(0.5);
     this.carPicker = this.add
       .container(0, 0, [
+        this.pickerBackdrop,
+        this.pickerFrameG,
         this.pickerTitle,
+        this.pickerClose.container,
         ...this.pickerTiles.flatMap((t) => [t.img, t.caption]),
       ])
-      .setDepth(30)
+      .setDepth(35)
       .setVisible(false);
   }
 
   private toggleCarPicker(): void {
-    this.pickerOpen = !this.pickerOpen;
-    this.carPicker?.setVisible(this.pickerOpen);
-    if (this.pickerOpen) this.layoutCarPicker();
+    if (this.pickerOpen) {
+      this.closeCarPicker();
+      return;
+    }
+    this.closePaintBox();
+    this.closeBoard();
+    this.pickerOpen = true;
+    this.carPicker?.setVisible(true);
+    this.layoutCarPicker();
+  }
+
+  private closeCarPicker(): void {
+    this.cancelPickerBackdropPress?.();
+    this.pickerClose?.resetPress?.();
+    this.pickerOpen = false;
+    this.carPicker?.setVisible(false);
   }
 
   private chooseCarType(type: CarType): void {
-    // The NEW CAR picker starts a FRESH EMPTY car of this type (Eric: "clear
-    // all the tracks when you say new car") — re-skinning the current car was
-    // the old picker's job and read as NEW CAR doing nothing.
-    //
-    // `addCar` silently no-ops at MAX_CARS, so without this check the picker
-    // closes and NOTHING happens — which reads as the same bug the comment
-    // above says was fixed. Say so instead.
     if (this.model.carCount >= MAX_CARS) {
       this.pickerTitle?.setText(`TRAIN YARD FULL — ${MAX_CARS} CARS`);
       return;
     }
     EventBus.emit("workshop-new-car", type);
-    this.pickerOpen = false;
-    this.carPicker?.setVisible(false);
+    this.closeCarPicker();
   }
 
   private layoutCarPicker(): void {
     const r = this.backgroundRect;
-    if (r.width === 0) return;
-    // A vertical dropdown centred under the New Car button. Tile aspect (~3:1) is
-    // preserved by placeUiSprite's contain fit within each slot rect.
+    if (r.width === 0 || !this.pickerFrameG || !this.pickerBackdrop) return;
+    const { width, height } = this.scale.gameSize;
+    this.pickerBackdrop.setSize(width, height).setPosition(0, 0);
+
     const cx = r.x + r.width * 0.5;
-    const slotW = r.width * 0.2;
-    const slotH = r.height * 0.11;
+    const slotW = r.width * 0.22;
+    const slotH = r.height * 0.12;
+    const pw = slotW * 1.48;
+    const ph = r.height * 0.70;
+    const px = cx - pw / 2;
+    const py = r.y + r.height * 0.16;
+    const drop = Math.max(8, Math.round(ph * 0.02));
+
+    this.pickerFrameG
+      .clear()
+      .fillStyle(0x1a121f, 0.58).fillRoundedRect(px + drop, py + drop, pw, ph, 18)
+      .fillStyle(0xf4ead2, 1).fillRoundedRect(px, py, pw, ph, 18)
+      .lineStyle(6, 0x2b2440, 1).strokeRoundedRect(px, py, pw, ph, 18)
+      .lineStyle(5, 0xc6922c, 1).strokeRoundedRect(px + 12, py + 12, pw - 24, ph - 24, 12);
+    for (const [rx, ry] of [
+      [px + 24, py + 24],
+      [px + pw - 24, py + 24],
+      [px + 24, py + ph - 24],
+      [px + pw - 24, py + ph - 24],
+    ]) {
+      this.pickerFrameG.fillStyle(0x2b2440, 1).fillCircle(rx!, ry!, 7);
+      this.pickerFrameG.fillStyle(0xe2b13c, 1).fillCircle(rx!, ry!, 4);
+    }
+
     const full = this.model.carCount >= MAX_CARS;
     this.pickerTitle
-      ?.setPosition(cx, r.y + r.height * 0.235)
+      ?.setPosition(cx, py + ph * 0.08)
       .setText(full ? `TRAIN YARD FULL — ${MAX_CARS} CARS` : "START A NEW CAR");
+    const closeSz = Math.max(60, ph * 0.09);
+    this.pickerClose?.place(
+      { x: px + pw - closeSz * 1.25, y: py + closeSz * 0.24, w: closeSz, h: closeSz },
+      18,
+    );
+
     this.pickerTiles.forEach((t, i) => {
-      const cy = r.y + r.height * (0.30 + i * 0.115);
-      placeUiSprite(t.img, t.def, { x: cx, y: cy, width: slotW, height: slotH });
-      t.caption.setPosition(cx, cy + slotH * 0.42);
-      // Every tile reads the same. This menu STARTS A CAR — it is not a picker
-      // showing which type the current car is, and highlighting the active type
-      // as "selected" was why tapping it looked like it did nothing (it made a
-      // new, identical-looking car).
+      const cy = py + ph * (0.225 + i * 0.195);
+      placeUiSprite(t.img, t.def, { x: cx, y: cy - slotH * 0.1, width: slotW, height: slotH * 0.74 });
+      t.caption.setPosition(cx, cy + slotH * 0.44);
       const selKey = t.def.states["selected"];
       if (selKey) t.img.setFrame(t.def.base);
       t.img.setAlpha(full ? 0.4 : 1);
@@ -1146,11 +1389,11 @@ export class WorkshopScene extends BackgroundScene {
 
   setActiveTool(toolId: string | null): void {
     this.activeTool = toolId;
-    // One modal at a time. The conductor's chalkboard and a tool panel are both
-    // full-screen popups with their own DONE, and a tool opening over an open
-    // board leaves the board's chip poking out from under the machine — two
-    // DONEs on screen, one of them belonging to something you cannot see.
-    if (toolId) this.closeBoard();
+    if (toolId) {
+      this.closeBoard();
+      this.closePaintBox();
+      this.closeCarPicker();
+    }
     for (const [id, panel] of Object.entries(this.toolPanels)) {
       const show = id === toolId;
       panel.setVisible(show);
@@ -1200,12 +1443,11 @@ export class WorkshopScene extends BackgroundScene {
   }
 
   private refreshLcd(): void {
-    // "SPEED", matching the Track's LCD — this read "TEMP", a truncation of
-    // TEMPO that fit the chip but is not a word. Eric asked for SPEED here.
     this.tempoText?.setText(`SPEED ${Math.round(this.model.tempoBpm)}`);
-    this.songText?.setText(
-      `${this.model.livery + 1}\u00b7${this.model.carName.toUpperCase()}`,
-    );
+    const num = this.model.livery + 1;
+    const trimmed = this.model.carName.trim();
+    const isDefault = /^(Car|Loop)\s+\d+$/i.test(trimmed) || trimmed.length === 0;
+    this.songText?.setText(isDefault ? `CAR ${num}` : `CAR ${num}\u00b7${trimmed.toUpperCase()}`);
     this.drawLiveryMark(); // the name's width moved, so the glyph must too
   }
 
@@ -1229,6 +1471,7 @@ export class WorkshopScene extends BackgroundScene {
     if (!this.scene.isActive()) return;
     this.layoutFixtures();
     if (this.boardOpen) this.layoutBoard();
+    if (this.paintOpen) this.layoutPaintBox();
     if (this.pickerOpen) this.layoutCarPicker();
     if (this.activeTool) {
       const { width, height } = this.scale.gameSize;

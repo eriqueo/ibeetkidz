@@ -41,7 +41,7 @@ export class UndoToast {
   constructor(
     scene: Phaser.Scene,
     onUndo: () => void,
-    opts: { readonly action?: string; readonly name?: string } = {},
+    opts: { readonly action?: string; readonly name?: string; readonly depth?: number } = {},
   ) {
     this.scene = scene;
     this.onUndo = onUndo;
@@ -55,7 +55,7 @@ export class UndoToast {
     this.hit = scene.add.rectangle(0, 0, 10, 10, 0xffffff, 0).setName(opts.name ?? "undo-action");
     this.container = scene.add
       .container(0, 0, [this.chip, this.lostText, this.actionText, this.hit])
-      .setDepth(DEPTH)
+      .setDepth(opts.depth ?? DEPTH)
       .setAlpha(0)
       .setVisible(false);
 
@@ -176,9 +176,11 @@ export function attachUndoToast(scene: Phaser.Scene): UndoToast {
  * it is offered and what the tap does (`starter-clear`), like the undo offer.
  */
 export function attachStarterOffer(scene: Phaser.Scene): UndoToast {
+  // Keep above Workshop's floor/car/chrome (0..20) but underneath Paint/Picker modals (35) and tools (60).
   const chip = new UndoToast(scene, () => EventBus.emit("starter-clear"), {
     action: "START EMPTY",
     name: "starter-action",
+    depth: 30,
   });
   const onOffer = (): void => chip.show("We made you a beat!");
   const onWithdraw = (): void => chip.hide();

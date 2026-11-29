@@ -11,6 +11,7 @@
 import Phaser from "phaser";
 import { EventBus } from "./EventBus.ts";
 import { ChipKey, CHIP_KEY_INK } from "./chip-key.ts";
+import { MIN_TOUCH_PX } from "./game-dimensions.ts";
 
 export interface KeyRect { x: number; y: number; width: number; height: number }
 
@@ -53,12 +54,14 @@ export class UndoRedoKeys {
   constructor(scene: Phaser.Scene, depth: number) {
     this.undo = new ChipKey(scene, {
       name: "undo-key",
+      sprite: "btn-undo",
       word: "UNDO",
       glyph: historyArrow(-1),
       onPress: () => void EventBus.emit("undo-requested"),
     }, depth);
     this.redo = new ChipKey(scene, {
       name: "redo-key",
+      sprite: "btn-redo",
       word: "REDO",
       glyph: historyArrow(1),
       onPress: () => void EventBus.emit("redo-requested"),
@@ -80,8 +83,8 @@ export class UndoRedoKeys {
     const gap = rect.width * 0.08;
     const size = Math.min(rect.height, (rect.width - gap) / 2);
     const dx = (size + gap) / 2;
-    this.undo.place(rect.x - dx, rect.y, size, size);
-    this.redo.place(rect.x + dx, rect.y, size, size);
+    this.undo.place(rect.x - dx, rect.y, size, size, MIN_TOUCH_PX);
+    this.redo.place(rect.x + dx, rect.y, size, size, MIN_TOUCH_PX);
   }
 
   /** Read by the e2e bridge. */

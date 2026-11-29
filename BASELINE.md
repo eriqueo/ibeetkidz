@@ -302,20 +302,27 @@ figures below are the previous measurement.
 | `dist/` | 110 | 42,353,955 |
 | `dist-gh/` | 110 | 42,354,865 |
 
-### 2026-11-28 Re-baseline (Phase 1 live `3e16f3c` & Phase 2 candidate)
+### 2026-11-28 Re-baseline (Phase 1 `3e16f3c`, Phase 2 `7d8ad6e`, & Wave 1 UI/UX Overhaul)
 
-- **Phase 1 (`3e16f3c`, live on `main` / GitHub Pages):** Consolidated `28` `ride-*-*.png` per-car rider files into `7` canonical `120×120` `ride-<station>.png` sprites with bounded `crewLayout` occlusion. `dist-gh/`: `102` files, `30,283,145` bytes. Playwright on `hwc-home`: `89 passed, 1 skipped` (opt-in `audio-stress.spec.ts`); GitHub Actions `asset-size` + `build-and-deploy` green, verified live at `https://eriqueo.github.io/ibeetkidz/` (byte-exact `index.html` sha256 `8f42c938...`, `index-WYze64wN.js` sha256 `b03480ac...`).
-- **Phase 2 (worktree `ibeetkidz-workshop`, pending push):**
+- **Phase 1 (`3e16f3c`):** Consolidated `28` `ride-*-*.png` per-car rider files into `7` canonical `120×120` `ride-<station>.png` sprites with bounded `crewLayout` occlusion. `dist-gh/`: `102` files, `30,283,145` bytes. Playwright on `hwc-home`: `89 passed, 1 skipped` (opt-in `audio-stress.spec.ts`); GitHub Actions `asset-size` + `build-and-deploy` green (`index.html` sha256 `8f42c938...`, `index-WYze64wN.js` sha256 `b03480ac...`).
+- **Phase 2 (`7d8ad6e`, bundled with Wave 1):**
   - Open-car bodies cropped at build time (`vite-plugins/runtime-artwork.ts` + `src/game/alpha-bounds.ts`) with preserved `CANVAS_SIZE` origin: emitted `car-open-*.webp` bodies reduced from `56.25 MiB` decoded RGBA (`4 × 2560×1440`) to `34.22 MiB` (`22.03 MiB` GPU VRAM saved).
-  - UI multiatlas (`scripts/build_ui_atlas.py`): pruned `btn-yard-totrack-{idle,pressed}` (`114 -> 112` frames), switched to tightened MaxRects packing: `ui-atlas-0.webp` (`4094×4082`, `5,253,126` bytes) + `ui-atlas-1.webp` (`3917×3213`, `10,109,404` bytes), decoded RGBA down from `121.67 MiB` to `111.76 MiB` (`9.91 MiB` GPU VRAM saved; `scripts/ui-atlas-policy.json` ceiling tightened to `128 MiB`).
+  - UI multiatlas (`scripts/build_ui_atlas.py`): pruned `btn-yard-totrack-{idle,pressed}` (`114 -> 112` frames), tightened MaxRects packing (`111.76 / 128 MiB` decoded RGBA, `-9.91 MiB` GPU VRAM).
   - Train atlas (`scripts/build_train_atlas.py`): converted `train.png` (`766,405` bytes) to lossless `train.webp` (`574,646` bytes; `191,759` bytes saved).
-  - Build-time `contentBox` metadata emitted for Track mode buttons & Beat Lantern; fixed `src/components/Workshop.tsx:294` React hook lint warning and mocked `Gain`/`WaveShaper` in `tests/unit/tone-sound-port.test.ts` (silencing `master limiter unavailable` stderr).
-  - `npm run typecheck`: `0` errors; `npm run lint`: `0` errors, `0` warnings; `npm test`: `54` files / `801` tests passed; `hwc-work` `PW_PORT=5298` E2E: `89 passed, 1 skipped`.
+  - Build-time `contentBox` metadata emitted for Track mode buttons & Beat Lantern; fixed `src/components/Workshop.tsx` React hook lint warning and mocked `Gain`/`WaveShaper` in `tests/unit/tone-sound-port.test.ts`.
+  - Phase 2 standalone check: `typecheck` `0` errors, `lint` `0` warnings, `54` files / `801` tests, `hwc-work` E2E `89 passed, 1 skipped`, `dist/` `102` files (`30,007,112` B), `dist-gh/` `102` files (`30,007,232` B).
+- **Wave 1 UI/UX Overhaul (atop `7d8ad6e`):**
+  - Riveted-brass AR-069 style buttons across chrome & cards (`btn-undo`, `btn-redo`, `btn-train-back`, `btn-train-on`, `btn-transport-play`, `btn-yard-edit`, `btn-yard-hitch`, `btn-yard-unhitch`, `btn-yard-remove`, `btn-workshop-paint`, hollow circular `paint-pot-rim`; retired `btn-yard-delete`).
+  - UI multiatlas (`scripts/build_ui_atlas.py`): `123` frames, `2` pages (`ui-atlas-0.webp` `4,936,378` B, `ui-atlas-1.webp` `15,761,006` B; `126.05 / 128 MiB` decoded RGBA).
+  - Workshop `PAINT` wall button + live active-car badge opening framed `2×5` steampunk Paint-Pot tray, dark-brass `CAR N / SPEED N` LCD gauge, and framed `START A NEW CAR` modal (`depth 35` above `depth 30` `START EMPTY` chip).
+  - Warm golden-hour switchyard backdrop (`yard-scene-clean-v2.png` `1,759,997` B source, `1,586.58 kB` emitted WebP), painted side-view Yard cars (`track3/car-*.png`, `asLiveryCoat`, wheels, road number, joyful `trk-ride-*` crew, couplers), high-contrast dark-rimmed selection cradle, and contextual action-bar dimming.
+  - Track `car-chooser.ts` (`btn-yard-edit`, `btn-track-tarp`, `btn-panel-close`), brass-framed `send-panel.ts`, beveled brass speed slider rail, and high-contrast `#ffe9b0` `HIDE`/`SHOW` labels.
+  - `npm run typecheck`: `0` errors; `npm run lint`: `0` errors / `0` warnings; `npm test`: `54` files / `799` tests passed; `hwc-work` `PW_PORT=5298` full E2E: `89 passed, 1 skipped`, followed by `45 passed` across all `6` affected specs (`forgiving-controls`, `starter-beat`, `yard-active-selection`, `track-v3`, `track-release-evidence`, `v2-flow`) after final layout/contrast fixes.
 
-| Phase 2 artifact | Files | Bytes |
+| Wave 1 artifact | Files | Bytes |
 |---|---:|---:|
-| `dist/` | 102 | 30,007,112 |
-| `dist-gh/` | 102 | 30,007,232 |
+| `dist/` | 102 | 36,445,722 |
+| `dist-gh/` | 102 | 36,445,842 |
 
 The image checker regenerates into a temporary directory and compares JSON and
 decoded PNG pixels. Regeneration uses the pinned Python requirements:

@@ -218,7 +218,7 @@ describe("yard.json wiring", () => {
       ["btn-unhitch", "btn-yard-unhitch", "yard-unhitch"],
       // REMOVE takes the tapped train car out (Eric, 2026-10-05). It wears the
       // painted DELETE plaque until a REMOVE one lands (AR-078).
-      ["btn-remove-selected", "btn-yard-delete", "yard-remove-from-train"],
+      ["btn-remove-selected", "btn-yard-remove", "yard-remove-from-train"],
       // CLEAR empties the whole train. It left the Track header with Eric's
       // 2026-10-05 grouping and wears that header's plaque until a stone one
       // lands (AR-079).

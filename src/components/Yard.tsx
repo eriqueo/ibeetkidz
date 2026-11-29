@@ -4,6 +4,8 @@ import { PhaserScene, VIEW_OVERLAY } from "./PhaserScene.tsx";
 import { YardScene, type YardCar, type YardTrainCar } from "../game/scenes/YardScene.ts";
 import { liveTrain } from "../core/project-state.ts";
 import { carCargo, carLiveries } from "../core/car-identity.ts";
+import { laneGroup } from "../core/lane-color.ts";
+import { riderSprite } from "../game/instrument-station.ts";
 import { AppView } from "../core/types.ts";
 import { EventBus } from "../game/EventBus.ts";
 
@@ -23,16 +25,30 @@ export const Yard: FC = () => {
   // is visibly carrying drums the moment the kid comes back to the Yard.
   const liveries = useMemo(() => carLiveries(project.parts), [project.parts]);
 
+  const crewByPart = useMemo(() => {
+    const out = new Map<string, readonly string[]>();
+    for (const part of project.parts) {
+      const crew: string[] = [];
+      for (const layer of part.layers) {
+        const key = riderSprite(layer.station, layer.kind, laneGroup(layer.kind, project.clips[layer.clipId]));
+        if (!crew.includes(key)) crew.push(key);
+      }
+      out.set(part.id, crew);
+    }
+    return out;
+  }, [project.parts, project.clips]);
+
   const cars = useMemo<YardCar[]>(
     () =>
       project.parts.map((p) => ({
         id: p.id,
         livery: liveries.get(p.id) ?? 0,
         cargo: carCargo(p, project.clips),
+        crew: crewByPart.get(p.id) ?? [],
         name: p.name,
         carType: p.carType,
       })),
-    [project.parts, project.clips, liveries],
+    [project.parts, project.clips, liveries, crewByPart],
   );
 
   const train = useMemo<YardTrainCar[]>(() => {
@@ -44,12 +60,13 @@ export const Yard: FC = () => {
         partId: c.partId,
         livery: liveries.get(part.id) ?? 0,
         cargo: carCargo(part, project.clips),
+        crew: crewByPart.get(part.id) ?? [],
         name: part.name,
         carType: part.carType,
         muted: c.muted,
       };
     });
-  }, [project, liveries]);
+  }, [project, liveries, crewByPart]);
 
   const carsRef = useRef(cars); carsRef.current = cars;
   const trainRef = useRef(train); trainRef.current = train;

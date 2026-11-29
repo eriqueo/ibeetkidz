@@ -272,18 +272,10 @@ export const YARD_LAYOUT_V2 = {
 /**
  * The painted gantry's beam line — the height a lifted car hangs at.
  *
- * Measured off `yard-scene-clean-v2.png`: the beam spanning the gantry's two
- * legs (x 0.510–0.554 and 0.580–0.622) reads strongest at y 0.3007.
- *
- * KNOWN LIMIT, deliberately not papered over: this fixes the crane's VERTICAL
- * story only. A car is picked up from a siding at x ≈ 0.11 and the gantry
- * stands at x 0.51–0.62, so the hoist still begins ~0.4 of the canvas away
- * from the painted crane. Closing that needs the sidings repainted under the
- * gantry or the gantry repainted over the sidings — an art/layout decision,
- * not a constant. The lift now at least happens at the beam's height and the
- * car is lowered onto the line rather than raised onto it.
+ * Measured off the golden-hour `yard-scene-clean-v2.png`: the brass truss beam
+ * sits strongly across y 0.283–0.308 (midpoint ~0.295).
  */
-export const YARD_CRANE_BEAM_Y = 0.3007;
+export const YARD_CRANE_BEAM_Y = 0.295;
 
 // Yard sidings: 4 horizontal tracks where palette cars park. Centre y of each
 // siding + the shared x-range; cars lay out left→right along the active siding.
@@ -328,7 +320,7 @@ export const YARD_SIDINGS_V2 = {
    * The NEAR rail is the one a side-on car's wheels rest on, so these are the
    * near column. Re-measure with the same method if the plate is repainted.
    */
-  railY: [0.5278, 0.6215, 0.7118, 0.7993] as readonly number[],
+  railY: [0.5167, 0.6021, 0.6826, 0.7667] as readonly number[],
   /** car CELL fit width (fraction of image width) */
   get carW(): number { return ky.carW; },
   // car CELL fit height (fraction of image HEIGHT) — the binding axis.

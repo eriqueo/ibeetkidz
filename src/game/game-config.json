@@ -22,11 +22,9 @@
     "parallaxFore": 1.45
   },
   "workshop": {
-    "rackX0": 0.027,
-    "rackY0": 0.278,
-    "rackX1": 0.182,
-    "rackY1": 0.62,
-    "rackCols": 3,
+    "paintBtnX": 0.088,
+    "paintBtnY": 0.44,
+    "paintBtnSize": 0.13,
     "gridMinRows": 4,
     "gridLabelFrac": 0.26,
     "gridCellPad": 0.12,
@@ -36,17 +34,17 @@
     "toolModalH": 0.6
   },
   "yard": {
-    "sidingX0": 0.085,
-    "carW": 0.052,
-    "carH": 0.082,
-    "carDx": 0.053,
+    "sidingX0": 0.13,
+    "carW": 0.056,
+    "carH": 0.078,
+    "carDx": 0.145,
     "plateW": 0.048,
     "plateH": 0.0105,
     "plateGap": 0.0025,
-    "assemblyX": 0.17,
-    "assemblyY": 0.316,
-    "assemblyW": 0.66,
-    "assemblyH": 0.09
+    "assemblyX": 0.14,
+    "assemblyY": 0.3549,
+    "assemblyW": 0.72,
+    "assemblyH": 0.104
   },
   "stations": {
     "drums": {

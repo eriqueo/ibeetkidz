@@ -110,12 +110,10 @@ export const TUNABLES: readonly Tunable[] = [
   // Fractions of the contain-fitted background, like the Tiled chrome, so
   // they track the letterbox. The painted chrome itself is in workshop.json
   // (`?edit`); these are the ENGINE-DRAWN fixtures.
-  { path: "workshop.rackX0", label: "Rack left", group: "Workshop · paint rack", kind: "number", min: 0, max: 0.5, step: 0.001,
-    help: "The colour chips hang on the left wall, the only permanently free space." },
-  { path: "workshop.rackY0", label: "Rack top", group: "Workshop · paint rack", kind: "number", min: 0, max: 1, step: 0.001 },
-  { path: "workshop.rackX1", label: "Rack right", group: "Workshop · paint rack", kind: "number", min: 0, max: 0.5, step: 0.001 },
-  { path: "workshop.rackY1", label: "Rack bottom", group: "Workshop · paint rack", kind: "number", min: 0, max: 1, step: 0.001 },
-  { path: "workshop.rackCols", label: "Rack columns", group: "Workshop · paint rack", kind: "number", min: 1, max: 4, step: 1 },
+  { path: "workshop.paintBtnX", label: "Paint button X", group: "Workshop · paint box", kind: "number", min: 0.03, max: 0.3, step: 0.002,
+    help: "Horizontal centre of the wall-mounted PAINT trigger on the left bay." },
+  { path: "workshop.paintBtnY", label: "Paint button Y", group: "Workshop · paint box", kind: "number", min: 0.25, max: 0.65, step: 0.002 },
+  { path: "workshop.paintBtnSize", label: "Paint button size", group: "Workshop · paint box", kind: "number", min: 0.08, max: 0.2, step: 0.002 },
   { path: "workshop.gridMinRows", label: "Grid min rows", group: "Workshop · chalkboard grid", kind: "number", min: 1, max: 8, step: 1,
     help: "Rows are sized as if at least this many lanes exist, so one lane does not balloon." },
   { path: "workshop.gridLabelFrac", label: "Label column", group: "Workshop · chalkboard grid", kind: "number", min: 0.1, max: 0.5, step: 0.01,
@@ -192,11 +190,9 @@ export interface GameConfig {
     parallaxFore: number;
   };
   readonly workshop: {
-    rackX0: number;
-    rackY0: number;
-    rackX1: number;
-    rackY1: number;
-    rackCols: number;
+    paintBtnX: number;
+    paintBtnY: number;
+    paintBtnSize: number;
     gridMinRows: number;
     gridLabelFrac: number;
     gridCellPad: number;

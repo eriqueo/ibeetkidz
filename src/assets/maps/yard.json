@@ -247,7 +247,7 @@
             {
               "name": "sprite",
               "type": "string",
-              "value": "btn-yard-delete"
+              "value": "btn-yard-remove"
             },
             {
               "name": "action",

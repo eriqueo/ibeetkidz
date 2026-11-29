@@ -1,11 +1,3 @@
-// The Yard view (v2): the kid assembles a train. The LEFT sidings hold the
-// palette — one sprite per built car (project.parts). The TOP straight track is
-// the assembly line — one sprite per train slot (project.train). A gantry crane
-// in the centre animates picking a palette car up and dropping it on the line.
-//
-// Phaser owns the sprites; React owns selection + actions via hit-areas placed
-// at the SAME slot geometry (exported below) so the two always coincide. The
-// canvas takes no pointer events.
 import Phaser from "phaser";
 import { BackgroundScene } from "./BackgroundScene.ts";
 import { EventBus } from "../EventBus.ts";
@@ -13,14 +5,17 @@ import { attachUndoToast, type UndoToast } from "../undo-toast.ts";
 import { UndoRedoKeys } from "../undo-redo-keys.ts";
 import { placeSpawn } from "../spawn-placement.ts";
 import { SCENE_BG_V2 } from "../assets.ts";
-import { loadSpriteAssets, frameKey } from "../sprite-assets.ts";
-import { alignCarBody, CAR_CONTENT_E, FRAME_SIZE } from "../car-geometry.ts";
+import {
+  TRACK_CAR_BODY_HEIGHT,
+  TRACK_CAR_W,
+  buildSideCarVisual,
+  loadTrackCarSprites,
+} from "../track-car-sprites.ts";
 import { YARD_SIDINGS_V2, YARD_LAYOUT_V2, YARD_CRANE_BEAM_Y } from "../scene-layout.ts";
 import { ChipKey, CHIP_KEY_INK } from "../chip-key.ts";
 import { MIN_TOUCH_PX } from "../game-dimensions.ts";
 // The pure slot arithmetic lives outside the scene so the unit suite can reach
-// it — a real `import Phaser` cannot load under jsdom, and this is the math the
-// palette got wrong. Re-exported: it is still the Yard's geometry.
+// it — a real `import Phaser` cannot load under jsdom. Re-exported cleanly.
 import {
   paletteSlot,
   trainSlot,
@@ -31,7 +26,6 @@ import {
   moveTrainOrder,
   carFitScale,
   namePlateBox,
-  PALETTE_DIR,
   type SlotRect,
 } from "../yard-geometry.ts";
 export {
@@ -47,22 +41,22 @@ export {
 import { parseTiledLayer, type TiledSpawn } from "../TiledParser.ts";
 import { loadUiSprites } from "../ui-sprites.ts";
 import { spawnUiLayer, relayoutUiLayer, type UiElement } from "../ui-scene.ts";
-import { decorateCar, CarNamePlate } from "../car-livery.ts";
+import { CarNamePlate } from "../car-livery.ts";
 import yardMap from "../../assets/maps/yard.json";
 import type { CarType } from "../../core/types.ts";
 import type { LaneGroup } from "../../core/lane-color.ts";
 
-/** A built car in the palette (left sidings).
- *
- *  `livery` (which colour + glyph this car wears) and `cargo` (which instrument
- *  family it carries) are the two identity channels — see `core/car-identity.ts`
- *  for what decides them and `game/car-livery.ts` for what they look like. Both
- *  are DERIVED in React from the project and passed in, so the scene renders
- *  identity without owning any of the rules. */
+/** Default auto-generated car labels are redundant beside the painted road number. */
+const DEFAULT_CAR_NAME = /^(Car|Loop)\s+\d+$/i;
+/** Touch target minimum across all cars on iPad 1024x768 (`>= 48 CSS px`). */
+const MIN_CAR_HIT_GAME_PX = 124;
+
+/** A built car in the palette (left sidings). */
 export interface YardCar {
   readonly id: string;
   readonly livery: number;
   readonly cargo: LaneGroup | null;
+  readonly crew: readonly string[];
   readonly name: string;
   readonly carType: CarType;
 }
@@ -73,17 +67,21 @@ export interface YardTrainCar {
   readonly partId: string;
   readonly livery: number;
   readonly cargo: LaneGroup | null;
+  readonly crew: readonly string[];
   readonly name: string;
   readonly carType: CarType;
   readonly muted: boolean;
 }
 
-/** A car on screen: the scaled sprite token, plus its name chip — which lives
- *  OUTSIDE the token, in screen space, because anything inside inherits the
- *  token's fit scale (that is the bug that hid every label but the last). */
+/** A car on screen: painted side-view sprite container, plus optional custom name plate. */
 interface CarToken {
   readonly car: Phaser.GameObjects.Container;
-  readonly plate: CarNamePlate;
+  readonly plate?: CarNamePlate | undefined;
+  readonly slotScaleKind: "palette" | "train";
+}
+
+function sameCrew(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
 function samePalette(a: readonly YardCar[], b: readonly YardCar[]): boolean {
@@ -94,7 +92,8 @@ function samePalette(a: readonly YardCar[], b: readonly YardCar[]): boolean {
       && car.livery === next.livery
       && car.cargo === next.cargo
       && car.name === next.name
-      && car.carType === next.carType;
+      && car.carType === next.carType
+      && sameCrew(car.crew, next.crew);
   });
 }
 
@@ -108,7 +107,8 @@ function sameTrain(a: readonly YardTrainCar[], b: readonly YardTrainCar[]): bool
       && car.cargo === next.cargo
       && car.name === next.name
       && car.carType === next.carType
-      && car.muted === next.muted;
+      && car.muted === next.muted
+      && sameCrew(car.crew, next.crew);
   });
 }
 
@@ -140,8 +140,7 @@ export class YardScene extends BackgroundScene {
 
   preload(): void {
     this.loadBackground(SCENE_BG_V2.yard);
-    // train (car bodies, top-down) + tarp atlases.
-    loadSpriteAssets(this);
+    loadTrackCarSprites(this);
     this.chromeSpawns = parseTiledLayer(yardMap, "ui-layer");
     loadUiSprites(this); // the one packed chrome multiatlas
   }
@@ -159,6 +158,7 @@ export class YardScene extends BackgroundScene {
       panelDepth: 1,
       hitDepth: 10,
     });
+    this.couplers = this.add.graphics().setDepth(4.5);
     this.rebuild();
     this.bindIntents();
     // Dev-only seam for the scene editor (`?edit`). `editorHandle` is typed
@@ -249,6 +249,7 @@ export class YardScene extends BackgroundScene {
   private trainOffset = 0;
   /** A crane lift is bringing one more car to the end of the line. */
   private pendingSlot = false;
+  private couplers?: Phaser.GameObjects.Graphics;
   private scrollKeys?: { left: ChipKey; right: ChipKey };
 
   /** ◀ and ▶ at the ends of the assembly line, shown only when the train is
@@ -266,8 +267,8 @@ export class YardScene extends BackgroundScene {
       this.layout();
     };
     this.scrollKeys = {
-      left: new ChipKey(this, { name: "yard-train-back", glyph: arrow(-1), onPress: () => scroll(-1) }, 12),
-      right: new ChipKey(this, { name: "yard-train-on", glyph: arrow(1), onPress: () => scroll(1) }, 12),
+      left: new ChipKey(this, { name: "yard-train-back", sprite: "btn-train-back", glyph: arrow(-1), onPress: () => scroll(-1) }, 12),
+      right: new ChipKey(this, { name: "yard-train-on", sprite: "btn-train-on", glyph: arrow(1), onPress: () => scroll(1) }, 12),
     };
   }
 
@@ -280,10 +281,10 @@ export class YardScene extends BackgroundScene {
     keys.right.setVisible(overflow);
     if (!overflow) return;
     const a = YARD_LAYOUT_V2.assemblyLine;
-    const size = MIN_TOUCH_PX;
-    const cy = r.y + r.height * (a.y + a.h / 2);
-    keys.left.place(r.x + r.width * a.x - size * 0.62, cy, size, size);
-    keys.right.place(r.x + r.width * (a.x + a.w) + size * 0.62, cy, size, size);
+    const size = Math.max(MIN_TOUCH_PX, r.height * 0.068);
+    const cy = r.y + r.height * (a.y + a.h / 2) - size * 0.35;
+    keys.left.place(r.x + r.width * a.x - size * 0.65, cy, size, size, MIN_TOUCH_PX);
+    keys.right.place(r.x + r.width * (a.x + a.w) + size * 0.65, cy, size, size, MIN_TOUCH_PX);
     keys.left.setEnabled(this.trainOffset > 0);
     keys.right.setEnabled(this.trainOffset + page < count);
   }
@@ -330,12 +331,10 @@ export class YardScene extends BackgroundScene {
     this.paletteTokens.forEach((token, cid) => {
       (token.car.getData("ring") as Phaser.GameObjects.Graphics).setVisible(cid === id);
     });
+    this.syncActionBarState();
   }
 
-  /** Animate the crane lifting the chosen car from its siding up to the assembly
-   *  line: a ghost car sprite (+ hook/cable above it) rises, travels across, and
-   *  drops onto the line, THEN onComplete commits the real slot. Clearly visible
-   *  (the hook alone was too subtle). */
+  /** Animate the crane lifting the chosen car from its siding up to the assembly line. */
   animatePickup(
     fromSlotIndex: number,
     toTrainIndex: number,
@@ -353,28 +352,20 @@ export class YardScene extends BackgroundScene {
     this.trainOffset = Number.MAX_SAFE_INTEGER;
     this.layout();
     const to = trainSlot(r, toTrainIndex, this.trainOffset);
-    // The crane beam, measured off the plate (the painted gantry's beam sits at
-    // y ≈ 0.30; its legs stand at x 0.510–0.554 and 0.580–0.622).
-    //
-    // This was `assemblyLine.y + 0.16` = 0.476, which is BELOW the assembly
-    // line the car is being delivered to (slot cy 0.361). So the chain hoisted
-    // the car DOWN to 0.476, carried it across under its destination, and the
-    // tween commented "lower onto line" actually lifted it. Now it clears the
-    // beam, travels at beam height, and comes DOWN onto the line — which is
-    // also the order the three eases (Back / Sine / Bounce) were chosen for.
     const liftY = r.y + r.height * YARD_CRANE_BEAM_Y;
 
-    // Ghost = the car being carried + a cable/hook above it, grouped so they move
-    // together. Hide the static palette token while it's "in the air". The car is
-    // shown side-on ('E'), matching the palette, the assembly line and the Track.
-    const content = CAR_CONTENT_E[car.carType];
-    const bodyH = (content[3] - content[1]) * FRAME_SIZE;
-    const body = this.add.image(0, 0, "train", frameKey(car.carType, "E")).setOrigin(0.5);
-    alignCarBody(body, content);
+    const built = buildSideCarVisual(this, {
+      carType: car.carType,
+      livery: car.livery,
+      number: car.livery + 1,
+      crew: car.crew,
+    });
+    const cableTop = built.topY - 90;
+    const hookY = built.topY - 8;
     const cable = this.add.graphics();
-    cable.lineStyle(3, 0x2a2a2a, 1).lineBetween(0, -bodyH - 60, 0, -bodyH);
-    cable.fillStyle(0xf2b134, 1).fillRect(-8, -bodyH - 8, 16, 12); // hook block
-    const ghost = this.add.container(from.cx, from.cy, [cable, body]);
+    cable.lineStyle(5, 0x2a2433, 1).lineBetween(0, cableTop, 0, hookY);
+    cable.fillStyle(0xe2a832, 1).fillRoundedRect(-14, hookY - 12, 28, 18, 4);
+    const ghost = this.add.container(from.cx, from.cy, [cable, ...built.objects]);
     ghost.setScale(carFitScale(from)).setDepth(20);
     this.setTokenVisible(this.paletteTokens.get(car.id), false);
 
@@ -394,10 +385,10 @@ export class YardScene extends BackgroundScene {
     });
   }
 
-  /** A car and its (separately-parented) name chip show and hide together. */
+  /** A car and its optional name chip show and hide together. */
   private setTokenVisible(token: CarToken | undefined, visible: boolean): void {
     token?.car.setVisible(visible);
-    token?.plate.setVisible(visible);
+    token?.plate?.setVisible(visible);
   }
 
   /** Add to Train: run the crane lift for `partId`; the dispatch happens only in
@@ -431,7 +422,8 @@ export class YardScene extends BackgroundScene {
     const r = this.backgroundRect;
     // A quick bob (the "toot-toot") then the whole train rolls off to the right.
     // Chips travel with their cars — they are siblings, not children.
-    const targets = this.trainTokens.flatMap((t) => [t.car, t.plate.container]);
+    const targets = this.trainTokens.flatMap((t) => (t.plate ? [t.car, t.plate.container] : [t.car]));
+    if (this.couplers) this.couplers.clear();
     this.tweens.chain({
       targets,
       tweens: [
@@ -446,7 +438,7 @@ export class YardScene extends BackgroundScene {
   private flashPalette(): void {
     this.paletteTokens.forEach((t) =>
       this.tweens.add({
-        targets: [t.car, t.plate.container],
+        targets: t.plate ? [t.car, t.plate.container] : [t.car],
         alpha: { from: 1, to: 0.3 },
         yoyo: true,
         duration: 120,
@@ -468,14 +460,17 @@ export class YardScene extends BackgroundScene {
     this.trainTokens.forEach((t) => this.destroyToken(t));
     this.trainTokens = [];
 
-    this.cars.forEach((car) => {
+    const r = this.backgroundRect;
+    this.cars.forEach((car, i) => {
       const token = this.makeCar(car, false);
-      this.makePaletteInteractive(token.car, car.id, car.carType);
+      const s = carFitScale(paletteSlot(r, i));
+      this.makePaletteInteractive(token.car, car.id, car.carType, s);
       this.paletteTokens.set(car.id, token);
     });
     this.train.forEach((slot, i) => {
-      const token = this.makeTrainCar(slot);
-      this.makeTrainDraggable(token.car, i);
+      const token = this.makeCar(slot, true);
+      const s = carFitScale(trainSlot(r, i, this.trainOffset));
+      this.makeTrainDraggable(token.car, i, s);
       this.trainTokens.push(token);
     });
     // A selected car may have been removed; drop a stale highlight.
@@ -489,65 +484,75 @@ export class YardScene extends BackgroundScene {
     this.layout();
     this.setSelectedPalette(this.selectedId);
     this.setSelectedTrain(this.selectedTrainId);
+    this.syncActionBarState();
   }
 
-  /** Make a palette car token tap-to-select. The hit area is the car's opaque
-   *  body, padded for a five-year-old's finger, in UNSCALED container coords —
-   *  Phaser applies the container's own transform on hit-test, so this needs no
-   *  update on relayout. Padding is 20% rather than the whole 128 px cell so two
-   *  cars on neighbouring sidings cannot steal each other's taps. */
+  /** Dim Yard bar controls that have no valid target while leaving tap triggers intact. */
+  private syncActionBarState(): void {
+    const canPaletteAct = this.selectedId !== null;
+    const canRemoveSelected = this.selectedTrainId !== null;
+    const hasTrain = this.train.length > 0;
+    const states: Readonly<Record<string, boolean>> = {
+      "btn-edit-car": canPaletteAct,
+      "btn-add-to-train": canPaletteAct,
+      "btn-remove-selected": canRemoveSelected,
+      "btn-unhitch": hasTrain,
+      "btn-clear-train": hasTrain,
+      "btn-yard-track": hasTrain,
+    };
+    for (const element of this.chrome) {
+      const enabled = states[element.spawn.id];
+      if (enabled === undefined) continue;
+      element.image?.setAlpha(enabled ? 1 : 0.44);
+      if (element.image) {
+        if (enabled) element.image.clearTint();
+        else element.image.setTint(0xa89f92);
+      }
+    }
+  }
+
+  /** Compute a local hit rectangle in 300px basis coords guaranteed >= MIN_CAR_HIT_GAME_PX on iPad. */
+  private carHitRect(carType: CarType, scale: number): Phaser.Geom.Rectangle {
+    const h = TRACK_CAR_BODY_HEIGHT[carType];
+    const safeScale = Math.max(0.25, scale);
+    const minLocal = Math.ceil(MIN_CAR_HIT_GAME_PX / safeScale);
+    const hitW = Math.max(TRACK_CAR_W + 30, minLocal);
+    const hitH = Math.max(h + 44, minLocal);
+    const cy = -h / 2;
+    return new Phaser.Geom.Rectangle(-hitW / 2, cy - hitH / 2, hitW, hitH);
+  }
+
+  /** Make a palette car token tap-to-select. */
   private makePaletteInteractive(
     token: Phaser.GameObjects.Container,
     partId: string,
     carType: CarType,
+    scale: number,
   ): void {
-    const [x0, y0, x1, y1] = CAR_CONTENT_E[carType];
-    const w = (x1 - x0) * FRAME_SIZE;
-    const h = (y1 - y0) * FRAME_SIZE;
-    const padX = w * 0.2;
-    const padY = h * 0.2;
-    const hit = new Phaser.Geom.Rectangle(-w / 2 - padX, -h - padY, w + padX * 2, h + padY * 2);
+    const hit = this.carHitRect(carType, scale);
     token.setInteractive(hit, Phaser.Geom.Rectangle.Contains);
     if (token.input) token.input.cursor = "pointer";
     token.on("pointerdown", () => this.selectPaletteCar(partId));
   }
 
-  /**
-   * Drag a car along the assembly line to change where it sits in the train.
-   *
-   * This is the reorder control. `reorderTrain` had been a reducer with no
-   * caller since the v2 data model landed — there was no way at all to change
-   * the order of a built train, only to pop the last car off and rebuild.
-   *
-   * A drag rather than a button because it needs NO new art (the art queue has
-   * no `btn-yard-reorder`, and the house rule is not to paint stand-ins), and
-   * because "pick the thing up and put it where you want it" is the gesture a
-   * four-year-old already has. The line is horizontal, so it is a 1-D drag.
-   *
-   * Only the x is followed: a car cannot leave its rail, which keeps a clumsy
-   * vertical wobble from looking like the car is about to be dropped somewhere.
-   */
+  /** Drag a car along the assembly line to change where it sits in the train. */
   private makeTrainDraggable(
     token: Phaser.GameObjects.Container,
     index: number,
+    scale: number,
   ): void {
     const slot = this.train[index];
     if (!slot) return;
-    const [x0, y0, x1, y1] = CAR_CONTENT_E[slot.carType];
-    const w = (x1 - x0) * FRAME_SIZE;
-    const h = (y1 - y0) * FRAME_SIZE;
-    const padX = w * 0.2;
-    const padY = h * 0.2;
-    const hit = new Phaser.Geom.Rectangle(-w / 2 - padX, -h - padY, w + padX * 2, h + padY * 2);
+    const hit = this.carHitRect(slot.carType, scale);
     token.setInteractive(hit, Phaser.Geom.Rectangle.Contains);
     if (token.input) token.input.cursor = "grab";
     this.input.setDraggable(token);
-    const homeY = token.y;
     const homeDepth = token.depth;
+    let homeY = token.y;
     let armed = false;
     let dragged = false;
 
-    token.on("pointerdown", () => { armed = true; dragged = false; });
+    token.on("pointerdown", () => { armed = true; dragged = false; homeY = token.y; });
     token.on("dragstart", () => { dragged = true; });
     token.on("pointerup", () => {
       const shouldSelect = armed && !dragged && !this.busy;
@@ -557,8 +562,6 @@ export class YardScene extends BackgroundScene {
     token.on("pointerout", () => { if (!dragged) armed = false; });
 
     token.on("drag", (_p: Phaser.Input.Pointer, dragX: number) => {
-      // x only — the car stays on its rail. Lifted a little and brought to the
-      // front so it reads as picked up and never hides behind a neighbour.
       token.setPosition(dragX, homeY - 14).setDepth(30);
     });
 
@@ -567,9 +570,6 @@ export class YardScene extends BackgroundScene {
       const r = this.backgroundRect;
       const count = this.train.length;
       const to = trainIndexAtX(r, token.x, count, this.trainOffset);
-      // Put it back on the grid no matter what: if the order did not change (a
-      // tap, or a drag that landed on its own slot) the car must not be left
-      // sitting 14 px high and between two slots. `layout()` is the one placer.
       this.layout();
       if (to === index) return;
       const order = moveTrainOrder(
@@ -584,8 +584,6 @@ export class YardScene extends BackgroundScene {
   /** Deselect the previous car, highlight + store the new one, tell React. */
   private selectPaletteCar(partId: string): void {
     if (this.busy) return;
-    // One car is "the one I tapped". Leaving a train slot ringed while a siding
-    // car is picked would aim REMOVE at a car the kid has moved on from.
     if (this.selectedTrainId !== null) {
       this.setSelectedTrain(null);
       EventBus.emit("yard-train-selected", null);
@@ -594,8 +592,6 @@ export class YardScene extends BackgroundScene {
     EventBus.emit("yard-car-selected", partId);
   }
 
-  // A tap only selects: the ring shows which car the bar below will act on
-  // (Eric, 2026-10-05, replacing the pop-up he asked for earlier that day).
   private selectTrainCar(instanceId: string): void {
     this.setSelectedTrain(instanceId);
     EventBus.emit("yard-train-selected", instanceId);
@@ -608,6 +604,7 @@ export class YardScene extends BackgroundScene {
       (token.car.getData("ring") as Phaser.GameObjects.Graphics)
         .setVisible(slot?.instanceId === instanceId);
     });
+    this.syncActionBarState();
   }
 
   private layout(): void {
@@ -626,28 +623,53 @@ export class YardScene extends BackgroundScene {
       const token = this.trainTokens[i];
       if (!token) return;
       this.placeToken(token, r, trainSlot(r, i, this.trainOffset), trainPitch);
-      // Cars scrolled off either end of the straight are not drawn (and an
-      // invisible object takes no taps).
       this.setTokenVisible(token, i >= this.trainOffset && i < this.trainOffset + page);
     });
+    this.drawCouplers(r, count, page);
     this.layoutScrollKeys(r, count);
     this.layoutChrome();
   }
 
-  /** Put a car on its rail and hang its name chip below, inside `pitchX`. */
+  /** Subtle iron & brass drawbar couplers visually connecting hitched cars on the top rail. */
+  private drawCouplers(r: SlotRect, count: number, page: number): void {
+    const g = this.couplers;
+    if (!g) return;
+    g.clear();
+    const first = this.trainOffset;
+    const last = Math.min(count - 1, this.trainOffset + page - 1);
+    for (let i = first; i < last; i += 1) {
+      const left = trainSlot(r, i, this.trainOffset);
+      const right = trainSlot(r, i + 1, this.trainOffset);
+      const s = carFitScale(left);
+      const halfBody = (TRACK_CAR_W * s) / 2;
+      const x0 = left.cx + halfBody - 6 * s;
+      const x1 = right.cx - halfBody + 6 * s;
+      const y = left.cy - 44 * s;
+      g.fillStyle(0x2b2440, 1).fillRect(x0, y - 5 * s, x1 - x0, 10 * s);
+      g.fillStyle(0xd4a44a, 1).fillCircle((x0 + x1) / 2, y, 5 * s);
+    }
+  }
+
+  /** Put a car on its rail and position its optional custom plate below. */
   private placeToken(
     token: CarToken,
     rect: SlotRect,
     slot: { cx: number; cy: number; w: number; h: number },
     pitchX: number,
   ): void {
-    token.car.setPosition(slot.cx, slot.cy).setScale(carFitScale(slot));
-    const box = namePlateBox(rect, slot, pitchX);
-    token.plate.layout(box.cx, box.cy, box.w, box.h, box.maxW);
+    const s = carFitScale(slot);
+    token.car.setPosition(slot.cx, slot.cy).setScale(s);
+    const carType = token.car.getData("carType") as CarType | undefined;
+    if (carType) {
+      const hit = this.carHitRect(carType, s);
+      token.car.input?.hitArea.setTo(hit.x, hit.y, hit.width, hit.height);
+    }
+    if (token.plate) {
+      const box = namePlateBox(rect, slot, pitchX);
+      token.plate.layout(box.cx, box.cy, box.w, box.h, box.maxW);
+    }
   }
 
-  // Re-anchor the data-driven chrome to the painted art after the bg refits —
-  // one call into the generic engine's pure placement math.
   private layoutChrome(): void {
     const r = this.backgroundRect;
     if (r.width === 0) return;
@@ -658,71 +680,63 @@ export class YardScene extends BackgroundScene {
 
   private destroyToken(token: CarToken): void {
     token.car.destroy();
-    token.plate.destroy();
+    token.plate?.destroy();
   }
 
-  /**
-   * Build a car token: side-on body, selection ring, livery panel, load, and a
-   * screen-space name chip.
-   *
-   * The identity decorations go INSIDE the container (they ride with the car,
-   * through the crane tween and every relayout); the name chip stays OUTSIDE
-   * it. `dir` is always `"E"` now — both the palette and the assembly line show
-   * the car the same way round.
-   */
+  /** Build a painted side-view car token with dark-rimmed high-contrast selection cradle and optional custom nameplate. */
   private makeCar(
-    car: { name: string; carType: CarType; livery: number; cargo: LaneGroup | null },
+    car: { name: string; carType: CarType; livery: number; cargo: LaneGroup | null; crew: readonly string[]; muted?: boolean },
     isTrain: boolean,
   ): CarToken {
-    const dir = PALETTE_DIR;
-    const content = CAR_CONTENT_E[car.carType];
-    const [x0, y0, x1, y1] = content;
-    const bw = (x1 - x0) * FRAME_SIZE;
-    const bh = (y1 - y0) * FRAME_SIZE;
-
-    const body = this.add.image(0, 0, "train", frameKey(car.carType, dir)).setOrigin(0.5);
-    alignCarBody(body, content);
-
-    // Ring hugs the OPAQUE body, not the 128 px cell — a box drawn on the cell
-    // stands ~30 px off a flatcar on every side and reads as its own object.
+    const built = buildSideViewCar(this, car);
+    const ringColor = isTrain ? 0x06d6a0 : 0xffe970;
+    const h = built.bodyHeight;
     const ring = this.add.graphics();
-    const pad = 5;
-    ring
-      .lineStyle(4, isTrain ? 0x06d6a0 : 0xffd166, 1)
-      .strokeRect(-bw / 2 - pad, -bh - pad, bw + pad * 2, bh + pad * 2);
+    // High-contrast dark-rimmed spotlight cradle sized to stay crisp at ~0.38x siding scale.
+    const bw = built.bodyWidth + 32;
+    const topY = Math.min(-h - 18, built.topY - 14);
+    const boxH = -topY + 14;
+    ring.fillStyle(0x1a121f, 0.36).fillRoundedRect(-bw / 2, topY, bw, boxH, 16);
+    ring.fillStyle(ringColor, 0.24).fillRoundedRect(-bw / 2 + 4, topY + 4, bw - 8, boxH - 8, 12);
+    ring.fillStyle(0x1a121f, 0.9).fillRoundedRect(-bw / 2, -10, bw, 20, 9);
+    ring.fillStyle(ringColor, 1).fillRoundedRect(-bw / 2 + 4, -6, bw - 8, 12, 6);
+    const arm = 50;
+    const drawBrackets = (lineW: number, col: number, alpha: number): void => {
+      ring.lineStyle(lineW, col, alpha);
+      ring.beginPath()
+        .moveTo(-bw / 2, topY + arm).lineTo(-bw / 2, topY).lineTo(-bw / 2 + arm, topY)
+        .moveTo(bw / 2 - arm, topY).lineTo(bw / 2, topY).lineTo(bw / 2, topY + arm)
+        .moveTo(-bw / 2, 14 - arm).lineTo(-bw / 2, 14).lineTo(-bw / 2 + arm, 14)
+        .moveTo(bw / 2 - arm, 14).lineTo(bw / 2, 14).lineTo(bw / 2, 14 - arm)
+        .strokePath();
+    };
+    drawBrackets(20, 0x1a121f, 0.9);
+    drawBrackets(10, ringColor, 1);
     ring.setVisible(false);
 
-    const c = this.add.container(0, 0, [ring, body]);
-    c.add(decorateCar(this, content, FRAME_SIZE, car.livery, car.cargo, car.livery + 1));
+    const c = this.add.container(0, 0, [ring, ...built.objects]);
     c.setData("ring", ring);
-    c.setData("body", body);
+    c.setData("carType", car.carType);
     c.setDepth(isTrain ? 5 : 4);
 
-    const plate = new CarNamePlate(this, car.name);
-    // Above both car depths: a chip hanging into the pitch below its car must
-    // never be swallowed by the next siding's car.
-    plate.setDepth(6);
-    return { car: c, plate };
+    // Only show a nameplate when the child gave this car a custom name; the
+    // painted road number already names Car 1..10 cleanly without pill clutter.
+    const hasCustomName = !DEFAULT_CAR_NAME.test(car.name.trim());
+    const plate = hasCustomName ? new CarNamePlate(this, car.name) : undefined;
+    plate?.setDepth(6);
+    return { car: c, plate, slotScaleKind: isTrain ? "train" : "palette" };
   }
+}
 
-  /** An assembly-line car: same body, livery, load and name chip as the palette
-   *  — the assembled train previously had NO identity at all, not even a bad
-   *  one — plus a tarp overlay when muted. */
-  private makeTrainCar(slot: YardTrainCar): CarToken {
-    const token = this.makeCar(slot, true);
-    if (slot.muted) {
-      const [x0, y0, x1, y1] = CAR_CONTENT_E[slot.carType];
-      const bw = (x1 - x0) * FRAME_SIZE;
-      const bh = (y1 - y0) * FRAME_SIZE;
-      const tarp = this.add.image(0, -bh / 2, "tarp", "tarp").setOrigin(0.5);
-      // UNIFORM scale. `setDisplaySize(bw * 1.05, bh * 1.05)` stretched a
-      // SQUARE 128 px tarp onto the car's content box (boxcar-E is 117×97), so
-      // it drew at scaleX 0.96 / scaleY 0.796 — a tarp squashed 17% flatter
-      // than it was painted. One scale, taken from the axis that needs the most
-      // cover, so the sheet keeps its drawn proportions AND still covers the body.
-      tarp.setScale((1.05 * Math.max(bw, bh)) / FRAME_SIZE);
-      token.car.add(tarp);
-    }
-    return token;
-  }
+function buildSideViewCar(
+  scene: Phaser.Scene,
+  car: { carType: CarType; livery: number; crew: readonly string[]; muted?: boolean },
+) {
+  return buildSideCarVisual(scene, {
+    carType: car.carType,
+    livery: car.livery,
+    number: car.livery + 1,
+    crew: car.crew,
+    muted: car.muted ?? false,
+  });
 }
