@@ -33,6 +33,7 @@
 // rather than eyeballed — the brief for the artist is a curve, not a vibe.
 
 import Phaser from "phaser";
+import { bindRelease } from "../chip-key.ts";
 import { GAME_DESIGN_SIZE, MIN_TOUCH_PX } from "../game-dimensions.ts";
 import { padImageHit } from "../tool-panels.ts";
 import { gameConfig } from "../game-config.ts";
@@ -53,7 +54,6 @@ import {
   HILL_PEAK,
   carPose,
   groundDrop,
-  liftSamples,
   supportSpanAtBar,
   type TerrainSpan,
 } from "../terrain-profile.ts";
@@ -66,10 +66,31 @@ import {
   UI_SPRITES,
   TRACK_SPEED_WINDOW,
   loadUiSprites,
-  measureContentBox,
   placeUiSprite,
-  type ContentBox,
 } from "../ui-sprites.ts";
+import {
+  DEPTH,
+  DROPPED_ART,
+  LOCO_W,
+  LOCO_WHEELS,
+  TERRAIN_REF_W,
+  TUNNEL_CAP,
+  TUNNEL_ENTRY_BACKDROP_INSET,
+  TUNNEL_ENTRY_GROUND_INSET,
+  TUNNEL_EXIT_SEAM_INSET,
+  TUNNEL_ROCK,
+  artKeyOf,
+  contentBoxOf,
+  makeGreyboxTextures,
+} from "../track/track-greybox.ts";
+import {
+  clipSpanToDaylight,
+  computeConsistLayout,
+  computeTerrainLabelX,
+  computeTunnelRegion,
+  type TunnelPhase,
+  type TunnelRegion,
+} from "../track/track-terrain-math.ts";
 import {
   TRACK_JOB_BAR,
   TRACK_TOOLBAR_IDS,
@@ -107,30 +128,6 @@ import {
   cropTrackCarBodyRail as cropBodyRail,
 } from "../track-car-sprites.ts";
 
-/**
- * Real art, if any has been delivered. Vite resolves this at build time, so an
- * empty folder costs nothing and a dropped file needs no other edit anywhere.
- * `sky.png` → texture key `trk-sky`.
- */
-const DROPPED_ART = import.meta.glob("../../assets/sprites/track3/*.png", {
-  eager: true,
-  query: "?url",
-}) as Record<string, { default: string; contentBox?: ContentBox }>;
-
-function artKeyOf(path: string): string {
-  const file = path.split("/").pop() ?? "";
-  return `trk-${file.replace(/\.png$/i, "")}`;
-}
-
-const DROPPED_CONTENT_BOXES = new Map<string, ContentBox>();
-for (const [path, mod] of Object.entries(DROPPED_ART)) {
-  if (mod.contentBox) DROPPED_CONTENT_BOXES.set(artKeyOf(path), mod.contentBox);
-}
-
-function contentBoxOf(scene: Phaser.Scene, key: string): ContentBox {
-  return DROPPED_CONTENT_BOXES.get(key) ?? measureContentBox(scene, key);
-}
-
 /** One car of the train, as the view needs it. Mirrors `core.CarIdentity` —
  *  the same numbers the Workshop LCD and the Yard sidings show. */
 export interface V3Car {
@@ -167,15 +164,6 @@ interface TrackChromeObject extends Phaser.GameObjects.GameObject {
 // The song's LOOP is no longer drawn by repeating the train. It is the playhead
 // marker walking back along the consist, car by car, and snapping to the front
 // when the song comes round. One train, one lap of the marker per cycle.
-const LOCO_W = 380;
-// The coupling gap (`k.coupling`), where the nose anchors as a fraction of the
-// screen when the whole consist fits (`k.noseXFrac` — a long train anchors its
-// nose there and lets its tail run off the left edge, which is what a long
-// train should do), and the peak forward surge within each bar in px
-// (`k.trainSurge` — net zero over the bar: the train pulls ahead on the
-// downbeat and the camera eases back onto it, so there IS real motion against
-// the ground without the train ever leaving the frame; any *persistent* drift
-// would walk it off screen within a few bars) all live in game-config.json.
 
 /** A terrain the transport has committed to, in absolute bars. */
 export interface V3TerrainRide {
@@ -203,83 +191,17 @@ const BEATS_PER_BAR = 4;
  *  hanging over the crew rather than resting on one. */
 const LANTERN_CANVAS = 160;
 
-/** Opaque parts of the 640px tunnel-mouth canvases that can conceal the cave ↔
- *  daylight handoff. These are measured local-x insets, not timing values. */
-const TUNNEL_ENTRY_BACKDROP_INSET = 320;
-const TUNNEL_ENTRY_GROUND_INSET = 560;
-const TUNNEL_EXIT_SEAM_INSET = 80;
-/** Rows of `tunnel-roof.png` used: the cap course + beam, and the hanging rock
- *  below the tall masonry band. Together with `tunnelTopY()` they keep the
- *  enclosure under the 640px mouth's mound (peak ≈ 490 above the rail) and the
- *  rock tips where they were (200 above the rail, clear of the crew). */
-const TUNNEL_CAP = { sourceY: 20, height: 70 } as const;
-const TUNNEL_ROCK = { sourceY: 340, height: 180 } as const;
-
 // Horizon bands, back to front: the sky is pinned at 0; hills, trees, the top
 // of the ground slab and the rail (where wheels touch on FLAT ground) are
 // `k.hillsY` / `k.treesY` / `k.groundY` / `k.railY`.
 const SKY_Y = 0;
-
-// Contact shadows under the engine and cars (GAME_FEEL Law 2: nothing should
-// float) are `k.contactShadows`. Off since 2026-10-05: in this side view the
-// shadow lay on the ballast below the rail as a dark smear Eric called "a
-// weird shadow", and with the ground now drawn from the rail down the wheels
-// visibly stand on the rail, which is the contact Law 2 asks for. The shadow
-// objects stay so it can return. The near fringe is `k.foreY` / `k.foreH`;
-// the terrain caption sits at `k.terrainLabelY`, clear of the top plate (which
-// hangs to y=370) so an approaching terrain's caption is never half-behind the
-// nav bar; `k.rainTileScale` is how much larger than 1:1 the rain sheet draws.
 
 /** Derived from the rail, so computed per read rather than frozen at import. */
 const tunnelTopY = (): number => k.railY - TUNNEL_CAP.height - TUNNEL_ROCK.height - 200;
 /** Lamps hang among the rock tips, above the tallest crew. */
 const tunnelLampY = (): number => k.railY - 300;
 
-/** Reference width every terrain texture is drawn at before being stretched to
- *  its span. Height is NEVER scaled — the profile is normalized across the span
- *  in x but absolute in y, so stretching horizontally keeps picture and physics
- *  in agreement. */
-const TERRAIN_REF_W = 1280;
-
-const DEPTH = {
-  sky: 0,
-  hills: 1,
-  trees: 2,
-  ground: 3,
-  mound: 3.5, // a hill: the train stands ON it
-  shadow: 5,
-  train: 6,
-  foreground: 7,
-  // A bridge means there is no ground and no grass here, so both its void and
-  // its structure draw IN FRONT of the near fringe — otherwise the fringe (a
-  // full-width strip that cannot have a hole punched in it) covers the whole
-  // thing, which is exactly how the first pass shipped an invisible bridge.
-  gap: 7.05,
-  bridgeWater: 7.06,
-  bridgePier: 7.07,
-  deck: 7.1,
-  tunnelBack: 5.5,
-  tunnelFront: 7.25,
-  rain: 7.5,
-  playhead: 8,
-  hud: 10,
-} as const;
-
 const WHEELBASE_BARS = (CAR_W * WHEEL_AT * 2) / 640;
-
-/**
- * The locomotive's wheels, as offsets from its centre in its own 380 px art.
- *
- * The engine has been running on air since the side-scroller landed: `loco.png`
- * draws two frame arches — a big one under the cab, a small one behind the
- * cowcatcher — and the scene put nothing in either, while every wagon got two.
- * These are the arch centres measured off the file, so a driver and a pilot
- * wheel land in the holes the art already cut for them.
- */
-const LOCO_WHEELS: readonly { dx: number; r: number }[] = [
-  { dx: -112, r: 30 },
-  { dx: 87, r: 19 },
-];
 
 export class TrackV3Scene extends Phaser.Scene {
   static readonly KEY = "TrackV3Scene";
@@ -309,12 +231,12 @@ export class TrackV3Scene extends Phaser.Scene {
   private tunnelMouth?: Phaser.GameObjects.Image;
   private tunnelLamps: Phaser.GameObjects.Image[] = [];
   private tunnelOn = false;
-  private tunnelPhase: "off" | "entering" | "inside" | "exiting" = "off";
+  private tunnelPhase: TunnelPhase = "off";
   private tunnelPhaseDistance = 0;
   /** The two ordinary-object regions split by the moving portal. Keeping this
    *  as explicit scene state makes the spatial contract observable without a
    *  renderer-specific mask: enclosure and daylight always partition W. */
-  private tunnelRegion = {
+  private tunnelRegion: TunnelRegion = {
     portalX: W,
     backdropSeamX: W,
     groundSeamX: W,
@@ -391,7 +313,7 @@ export class TrackV3Scene extends Phaser.Scene {
       delivered.add(key);
       if (!this.textures.exists(key)) this.load.image(key, mod.default);
     }
-    makeGreyboxTextures(this, delivered);
+    makeGreyboxTextures(this, delivered, k.foreH);
 
     // `delivered` means Vite declared a URL, not that the browser fetched it.
     // If that request fails, restore the existing per-slot greybox while the
@@ -400,7 +322,7 @@ export class TrackV3Scene extends Phaser.Scene {
     const recoverFailedTrackArt = (file: Phaser.Loader.File): void => {
       const key = String(file.key);
       if (!delivered.delete(key)) return;
-      makeGreyboxTextures(this, delivered);
+      makeGreyboxTextures(this, delivered, k.foreH);
       if (!this.textures.exists(key)) this.unrecoveredArtLoads.add(key);
     };
     this.load.on(Phaser.Loader.Events.FILE_LOAD_ERROR, recoverFailedTrackArt);
@@ -1170,44 +1092,17 @@ export class TrackV3Scene extends Phaser.Scene {
     fire: () => void,
   ): void {
     // `states` is keyed by ROLE ("idle" / "pressed" / "seated"), not by frame
-    // name — `ui-scene.ts` is the contract. This looked the roles up by frame
-    // name instead (`states["btn-track-ride-idle"]`), so both reads always
-    // missed, `down` collapsed to `idle`, and every authored `-pressed` frame on
-    // this deck was dead: nothing on the side-scroller's header has ever visibly
-    // depressed. `pad-key` calls its pressed state `seated`.
+    // name — `ui-scene.ts` is the contract. `pad-key` calls its pressed state `seated`.
     const idle = def.states["idle"] ?? def.base;
     const down = def.states["pressed"] ?? def.states["seated"] ?? idle;
-    let armed = false;
     img.setInteractive({ useHandCursor: true });
-    img.on("pointerdown", () => { armed = true; img.setFrame(down); });
-    img.on("pointerout", () => { armed = false; img.setFrame(idle); });
-    img.on("pointerup", () => {
-      img.setFrame(idle);
-      if (!armed) return;
-      armed = false;
-      fire();
-    });
+    bindRelease(img, fire, (pressed) => img.setFrame(pressed ? down : idle));
   }
 
-  /** Armed press: pointerdown arms, pointerout cancels, pointerup fires. The
-   *  oval hand-copies this rule at eleven sites; here it exists once. */
+  /** Armed press routed through the shared `bindRelease` contract. */
   private pressable(target: Phaser.GameObjects.Rectangle, fire: () => void): void {
-    let armed = false;
     target.setInteractive({ useHandCursor: true });
-    target.on("pointerdown", () => {
-      armed = true;
-      target.setScale(0.94);
-    });
-    target.on("pointerout", () => {
-      armed = false;
-      target.setScale(1);
-    });
-    target.on("pointerup", () => {
-      target.setScale(1);
-      if (!armed) return;
-      armed = false;
-      fire();
-    });
+    bindRelease(target, fire, (pressed) => target.setScale(pressed ? 0.94 : 1));
   }
 
   /** Armed press on a two-state sprite: the pressed art IS the feedback, so
@@ -1218,22 +1113,8 @@ export class TrackV3Scene extends Phaser.Scene {
     pressed: string,
     fire: () => void,
   ): void {
-    let armed = false;
     img.setInteractive({ useHandCursor: true });
-    img.on("pointerdown", () => {
-      armed = true;
-      img.setTexture(pressed);
-    });
-    img.on("pointerout", () => {
-      armed = false;
-      img.setTexture(idle);
-    });
-    img.on("pointerup", () => {
-      img.setTexture(idle);
-      if (!armed) return;
-      armed = false;
-      fire();
-    });
+    bindRelease(img, fire, (down) => img.setTexture(down ? pressed : idle));
   }
 
   /** Every mode switch on the job bar, keyed by kind, so a LATCHED mode can
@@ -1646,21 +1527,8 @@ export class TrackV3Scene extends Phaser.Scene {
     groundSeam: number,
     enclosureOnRight: boolean,
   ): void {
-    const backdropSeamX = Phaser.Math.Clamp(backdropSeam, 0, W);
-    const groundSeamX = Phaser.Math.Clamp(groundSeam, 0, W);
-    const enclosureX = enclosureOnRight ? backdropSeamX : 0;
-    const enclosureWidth = enclosureOnRight ? W - backdropSeamX : backdropSeamX;
-    const daylightX = enclosureOnRight ? 0 : backdropSeamX;
-    const daylightWidth = W - enclosureWidth;
-    this.tunnelRegion = {
-      portalX,
-      backdropSeamX,
-      groundSeamX,
-      enclosureX,
-      enclosureWidth,
-      daylightX,
-      daylightWidth,
-    };
+    this.tunnelRegion = computeTunnelRegion(portalX, backdropSeam, groundSeam, enclosureOnRight, W);
+    const { groundSeamX, enclosureX, enclosureWidth } = this.tunnelRegion;
     for (const layer of [this.tunnelWall, this.tunnelCap, this.tunnelRoof]) {
       if (!layer) continue;
       layer.setPosition(enclosureX, layer.y).setSize(enclosureWidth, layer.height);
@@ -1727,23 +1595,16 @@ export class TrackV3Scene extends Phaser.Scene {
    *  Pure geometry over the car count — no bars involved, because the train is
    *  one object now rather than a bar-indexed frieze. */
   private consistLayout(surge: number): { noseX: number; carX: number[] } {
-    const n = this.cars.length;
-    // The tiny/giant switches scale the WHOLE consist — bodies and spacing
-    // together, or a small train would ride with huge gaps between cars.
-    const S = this.trainScale;
-    const trainLen = (LOCO_W + n * (CAR_W + k.coupling)) * S;
-    // Centre a short train; anchor a long one by the nose and let its tail run
-    // off the left, which is what a long train should look like.
-    const noseX =
-      trainLen + 160 <= W ? (W + trainLen) / 2 : W * k.noseXFrac;
-    const carX: number[] = [];
-    // Car 0 couples directly behind the locomotive; the rest trail leftward.
-    let right = noseX - (LOCO_W + k.coupling) * S;
-    for (let i = 0; i < n; i++) {
-      carX.push(right - (CAR_W * S) / 2);
-      right -= (CAR_W + k.coupling) * S;
-    }
-    return { noseX: noseX + surge, carX: carX.map((x) => x + surge) };
+    return computeConsistLayout(
+      this.cars.length,
+      this.trainScale,
+      surge,
+      W,
+      LOCO_W,
+      CAR_W,
+      k.coupling,
+      k.noseXFrac,
+    );
   }
 
   private consistBounds(): { noseX: number; tailX: number } {
@@ -2021,14 +1882,7 @@ export class TrackV3Scene extends Phaser.Scene {
   }
 
   private clipToDaylight<T extends { span: { x: number; width: number } }>(item: T | null): T | null {
-    if (!item || this.tunnelPhase === "off") return item;
-    const seam = this.tunnelRegion.groundSeamX;
-    // Entering (and inside) the enclosure is on the right; exiting, on the left.
-    const dayLeft = this.tunnelPhase === "exiting" ? seam : 0;
-    const dayRight = this.tunnelPhase === "exiting" ? W : seam;
-    const left = Math.max(item.span.x, dayLeft);
-    const right = Math.min(item.span.x + item.span.width, dayRight);
-    return right - left > 0 ? { ...item, span: { x: left, width: right - left } } : null;
+    return clipSpanToDaylight(item, this.tunnelPhase, this.tunnelRegion.groundSeamX, W);
   }
 
   private layoutTerrain(): void {
@@ -2068,13 +1922,7 @@ export class TrackV3Scene extends Phaser.Scene {
         const span = newest.span;
         label.setText(newest.ride.kind.toUpperCase()).setVisible(true);
         const halfText = label.width / 2 + 20;
-        const wanted = span.x + span.width / 2;
-        const lo = Math.max(halfText, span.x + halfText);
-        const hi = Math.min(W - halfText, span.x + span.width - halfText);
-        label.setPosition(
-          Math.round(hi >= lo ? Math.min(hi, Math.max(lo, wanted)) : wanted),
-          k.terrainLabelY,
-        );
+        label.setPosition(computeTerrainLabelX(span, halfText, W), k.terrainLabelY);
       } else {
         label.setVisible(false);
       }
@@ -2447,27 +2295,19 @@ export class TrackV3Scene extends Phaser.Scene {
     // laid out by index, so `this.cars[index]` is always the car this slot is
     // currently wearing.
     const restLift = (): number => (view.soundingDrawn ? k.soundingLift : 0);
-    let armed = false;
     body.setInteractive({ useHandCursor: true });
-    body.on("pointerdown", () => {
-      armed = true;
-      lift.setAlpha(Math.max(lift.alpha, 0.4));
-    });
-    body.on("pointerout", () => {
-      armed = false;
-      lift.setAlpha(restLift());
-    });
-    body.on("pointerup", () => {
-      lift.setAlpha(restLift());
-      if (!armed) return;
-      armed = false;
-      const car = this.cars[index];
-      if (!car) return;
-      // The tap itself is selection only. Navigation and muting happen only
-      // after a second, explicit choice; the TARP latch merely highlights the
-      // corresponding choice instead of secretly changing this gesture.
-      this.showCarAction(car);
-    });
+    bindRelease(
+      body,
+      () => {
+        const car = this.cars[index];
+        if (!car) return;
+        // The tap itself is selection only. Navigation and muting happen only
+        // after a second, explicit choice; the TARP latch merely highlights the
+        // corresponding choice instead of secretly changing this gesture.
+        this.showCarAction(car);
+      },
+      (pressed) => lift.setAlpha(pressed ? Math.max(lift.alpha, 0.4) : restLift()),
+    );
     view.hide();
     return view;
   }
@@ -2526,147 +2366,4 @@ interface SlotView {
   soundingDrawn: boolean;
   readonly show: () => void;
   readonly hide: () => void;
-}
-
-/**
- * Every texture the scene needs, drawn at runtime.
- *
- * `tex` early-returns when the key already exists, which IS the art-swap seam:
- * load a real texture under the same key in `preload` and the generator below
- * never runs. Nothing else in the file refers to "greybox".
- */
-function makeGreyboxTextures(scene: Phaser.Scene, delivered: ReadonlySet<string>): void {
-  const g = scene.make.graphics({ x: 0, y: 0 }, false);
-  const tex = (key: string, w: number, h: number, draw: () => void): void => {
-    // Real art wins — either already resident, or queued from the drop folder
-    // this same frame (in which case the texture does not exist YET).
-    if (delivered.has(key) || scene.textures.exists(key)) return;
-    g.clear();
-    draw();
-    g.generateTexture(key, w, h);
-  };
-
-  tex("trk-sky", 512, 512, () => {
-    g.fillStyle(0x87ceeb, 1).fillRect(0, 0, 512, 512);
-    g.fillStyle(0xffffff, 0.85);
-    g.fillEllipse(120, 120, 220, 80);
-    g.fillEllipse(360, 210, 170, 60);
-  });
-
-  // Receding planes desaturate and lose contrast — atmospheric perspective is
-  // what makes a STATIC frame read as deep. Parallax amplifies depth; it cannot
-  // create it.
-  tex("trk-hills", 640, 300, () => {
-    g.fillStyle(0x9db8a0, 1);
-    for (let i = 0; i < 5; i++) g.fillEllipse(i * 160, 250, 360, 300);
-  });
-
-  tex("trk-trees", 480, 320, () => {
-    g.fillStyle(0x4f7a4a, 1);
-    for (let i = 0; i < 6; i++) {
-      const x = i * 80 + 40;
-      g.fillTriangle(x - 34, 250, x + 34, 250, x, 90);
-    }
-    g.fillStyle(0x3d6b3a, 1).fillRect(0, 245, 480, 75);
-  });
-
-  tex("trk-ground", 320, 460, () => {
-    g.fillStyle(0x6f9440, 1).fillRect(0, 0, 320, 460);
-    g.fillStyle(0x8a7355, 1).fillRect(0, 22, 320, 60);
-    g.fillStyle(0x5d4a36, 1);
-    for (let i = 0; i < 8; i++) g.fillRect(i * 40 + 6, 26, 22, 52);
-    g.fillStyle(0xb9b9c4, 1).fillRect(0, 24, 320, 8);
-    g.fillStyle(0x5f8438, 1).fillRect(0, 96, 320, 364);
-  });
-
-  tex("trk-fringe", 360, k.foreH, () => {
-    g.fillStyle(0x24421f, 1).fillRect(0, 70, 360, k.foreH - 70);
-    g.fillStyle(0x2f5230, 1);
-    for (let i = 0; i < 18; i++) {
-      const x = i * 20 + 8;
-      g.fillTriangle(x - 11, 78, x + 11, 78, x, 2);
-    }
-  });
-
-  // THE MOUND IS DRAWN FROM THE PROFILE. Not an approximation of it — the same
-  // samples the train's height is read from. This is the contract real art has
-  // to honour, and drawing it this way is how the greybox proves it is possible.
-  tex("trk-mound", TERRAIN_REF_W, HILL_PEAK, () => {
-    const samples = liftSamples(
-      { kind: "hill", startBar: 0, endBar: 1 },
-      TERRAIN_REF_W / 10,
-    );
-    const pts: Phaser.Math.Vector2[] = [new Phaser.Math.Vector2(0, HILL_PEAK)];
-    samples.forEach((lift, i) => {
-      const x = (i / (samples.length - 1)) * TERRAIN_REF_W;
-      pts.push(new Phaser.Math.Vector2(x, HILL_PEAK - lift));
-    });
-    pts.push(new Phaser.Math.Vector2(TERRAIN_REF_W, HILL_PEAK));
-    g.fillStyle(0x5f8438, 1).fillPoints(pts, true);
-    // A rail line following the crest, so the surface reads as track.
-    g.lineStyle(7, 0x8a7355, 1).strokePoints(pts.slice(1, -1), false);
-  });
-
-  // Diagonal streaks that tile seamlessly in both axes: each streak is drawn
-  // twice, offset by the tile size, so the wrap has no seam.
-  tex("trk-rain", 128, 128, () => {
-    g.fillStyle(0xbcd8f0, 0.9);
-    for (let i = 0; i < 7; i++) {
-      const x = i * 18;
-      for (const dy of [-128, 0]) {
-        g.fillTriangle(x, dy, x + 4, dy, x - 14, dy + 128);
-        g.fillTriangle(x + 4, dy, x - 10, dy + 128, x - 14, dy + 128);
-      }
-    }
-  });
-
-  // Soft-edged, top-weighted rain wash. Built from strips because Graphics has
-  // no gradient fill — 48 columns is more than enough for the edges to stop
-  // reading as a cut.
-  // Vertical weighting only — heaviest at the cloud base, lightest at the
-  // ground. The horizontal fade is the mask's job.
-  tex("trk-gloom", 16, 256, () => {
-    const ROWS = 32;
-    for (let r = 0; r < ROWS; r++) {
-      const v = (r + 0.5) / ROWS;
-      g.fillStyle(0x24303f, 0.30 * (1 - v * 0.55));
-      g.fillRect(0, (r * 256) / ROWS, 16, 256 / ROWS + 1);
-    }
-  });
-
-  tex("trk-raincloud", 512, 256, () => {
-    g.fillStyle(0x5c6472, 1);
-    g.fillEllipse(150, 150, 240, 150);
-    g.fillEllipse(300, 130, 280, 170);
-    g.fillEllipse(420, 155, 200, 130);
-    g.fillStyle(0x757f90, 1);
-    g.fillEllipse(220, 110, 200, 110);
-    g.fillEllipse(360, 100, 170, 95);
-    g.fillStyle(0x434b58, 1).fillRect(40, 190, 440, 28);
-  });
-
-  tex("trk-splash", 40, 22, () => {
-    g.fillStyle(0xd8ecff, 0.95);
-    g.fillEllipse(20, 18, 34, 8);
-    g.fillRect(6, 6, 4, 10);
-    g.fillRect(30, 4, 4, 12);
-    g.fillRect(18, 0, 4, 9);
-  });
-
-  tex("trk-smoke", 96, 96, () => {
-    g.fillStyle(0xf2efe6, 1);
-    g.fillCircle(48, 52, 30);
-    g.fillCircle(28, 60, 20);
-    g.fillCircle(68, 60, 18);
-    g.fillCircle(44, 34, 20);
-  });
-
-  tex("trk-wheel", WHEEL_R * 2, WHEEL_R * 2, () => {
-    g.fillStyle(0x2b2440, 1).fillCircle(WHEEL_R, WHEEL_R, WHEEL_R);
-    g.fillStyle(0xb9b9c4, 1).fillCircle(WHEEL_R, WHEEL_R, WHEEL_R * 0.36);
-    // A spoke, so rotation is actually visible on a circle.
-    g.fillStyle(0xb9b9c4, 1).fillRect(WHEEL_R - 3, 4, 6, WHEEL_R * 0.8);
-  });
-
-  g.destroy();
 }

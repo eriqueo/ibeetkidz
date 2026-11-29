@@ -12,6 +12,7 @@
 // background and passes its `bgRect`, so the adapter spawns hit-areas only and
 // `relayoutSpawns` re-anchors them on every viewport resize.
 import type Phaser from "phaser";
+import { bindRelease } from "./press.ts";
 import { EventBus } from "./EventBus.ts";
 import type { TiledSpawn } from "./TiledParser.ts";
 import { emitTiledAction } from "./tiled-actions.ts";
@@ -94,26 +95,19 @@ export function spawnTiledScene(
       // Arm on our own pointerdown and fire only an armed release — Phaser
       // delivers pointerup to whatever is under the pointer, so an overlay
       // that hides mid-gesture must not leak its release into this hit.
-      let armed = false;
       hit.setInteractive({ useHandCursor: true });
-      hit.on("pointerdown", () => {
-        armed = true;
-        hit.setScale(PRESS_SCALE);
-        scene.tweens.add({ targets: hit, scale: 1, duration: PRESS_MS });
-      });
-      const restore = (): void => {
-        hit.setScale(1);
-      };
-      hit.on("pointerup", () => {
-        restore();
-        if (!armed) return;
-        armed = false;
-        emitTiledAction(EventBus, action, arg);
-      });
-      hit.on("pointerout", () => {
-        armed = false;
-        restore();
-      });
+      bindRelease(
+        hit,
+        () => emitTiledAction(EventBus, action, arg),
+        (down) => {
+          if (down) {
+            hit.setScale(PRESS_SCALE);
+            scene.tweens.add({ targets: hit, scale: 1, duration: PRESS_MS });
+          } else {
+            hit.setScale(1);
+          }
+        },
+      );
     }
     return hit;
   });

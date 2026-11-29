@@ -73,12 +73,13 @@ export const Workshop: FC = () => {
 
   // Per-tool transient view state (the takes being shaped + status lines).
   const [voiceClipId, setVoiceClipId] = useState<string | null>(null);
-  const [voiceStatus, setVoiceStatus] = useState("Hold the mic to record! 🎤");
+  const [voiceStatus, setVoiceStatus] = useState("Hold the mic to record!");
   const [keysClipId, setKeysClipId] = useState<string | null>(null);
-  const [keysStatus, setKeysStatus] = useState("Hold the mic and sing one sound! 🎤");
+  const [keysStatus, setKeysStatus] = useState("Hold the mic and sing one sound!");
   const [magicClipId, setMagicClipId] = useState<string | null>(null);
   const [magicRecording, setMagicRecording] = useState(false);
-  const [magicStatus, setMagicStatus] = useState("Drag your finger to play! ✨");
+  const [magicWave, setMagicWave] = useState<ThereminWave>("triangle");
+  const [magicStatus, setMagicStatus] = useState("Drag your finger to play!");
   const [editMelodyId, setEditMelodyId] = useState<string | null>(null);
 
   const projectRef = useRef(project);
@@ -237,7 +238,7 @@ export const Workshop: FC = () => {
       pads,
       padsFull: layers.length >= VISIBLE_LANE_CAP,
       percussion,
-      magic: { recording: magicRecording, hasClip: has(magicClipId), onHome: onHome(magicClipId), status: magicStatus },
+      magic: { recording: magicRecording, hasClip: has(magicClipId), onHome: onHome(magicClipId), status: magicStatus, wave: magicWave },
       melody: {
         active: !!editLayer,
         title: editLayer ? (project.clips[editLayer.clipId]?.label ?? "Melody") : "Melody",
@@ -251,7 +252,7 @@ export const Workshop: FC = () => {
         volume: editLayer?.volume ?? 1,
       },
     };
-  }, [project, layers, voiceClipId, voiceStatus, keysClipId, keysStatus, magicClipId, magicRecording, magicStatus, editMelodyId]);
+  }, [project, layers, voiceClipId, voiceStatus, keysClipId, keysStatus, magicClipId, magicRecording, magicWave, magicStatus, editMelodyId]);
 
   const modelRef = useRef(model); modelRef.current = model;
   const toolModelRef = useRef(toolModel); toolModelRef.current = toolModel;
@@ -297,7 +298,7 @@ export const Workshop: FC = () => {
         magicPhase.current = "idle";
         sound.cancelPerformanceRecording();
         setMagicRecording(false);
-        setMagicStatus("Drag your finger to play! ✨");
+        setMagicStatus("Drag your finger to play!");
       }
     };
   }, [openTool, sound]);
@@ -550,13 +551,13 @@ export const Workshop: FC = () => {
     const onVoiceRecord = holdRecord(
       voicePhase,
       () => setVoiceStatus("Recording… let go to stop!"),
-      () => setVoiceStatus("No mic? No problem — try the Sound Pads! 🥁"),
+      () => setVoiceStatus("No mic? No problem — try the Sound Pads!"),
       (bufferId) => {
         const clip: Clip = { id: `clip-voice-${Date.now()}`, source: { kind: "recording", bufferId }, effects: [], color: "#ff5d8f", label: nextRecordingLabel(getProject(), "My Voice") };
         dispatch({ type: "addClip", clip });
         setVoiceClipId(clip.id);
         sound.play(clip);
-        setVoiceStatus("Tap an effect to turn it on — then PUT IN CAR! 🎉");
+        setVoiceStatus("Tap an effect to turn it on — then PUT IN CAR!");
       },
     );
     // Each tap switches one effect ON or OFF and plays the take once, so the
@@ -571,8 +572,8 @@ export const Workshop: FC = () => {
       const on = updated?.effects.length ?? 0;
       setVoiceStatus(
         on === 0 ? "Plain voice! Tap an effect to turn it on."
-          : on < MAX_CLIP_EFFECTS ? "✨ Add one more, or PUT IN CAR!"
-            : "✨ Two on! Tap one to turn it off.",
+          : on < MAX_CLIP_EFFECTS ? "Add one more, or PUT IN CAR!"
+            : "Two on! Tap one to turn it off.",
       );
     };
     const onVoicePlay = (): void => {
@@ -616,13 +617,13 @@ export const Workshop: FC = () => {
     const onKeysRecord = holdRecord(
       keysPhase,
       () => setKeysStatus("Singing… let go to stop! (try one long 'aaah')"),
-      () => setKeysStatus("No mic? Try the Magic Pad! ✨"),
+      () => setKeysStatus("No mic? Try the Magic Pad!"),
       (bufferId) => {
         const clip: Clip = { id: `clip-keys-${Date.now()}`, source: { kind: "recording", bufferId }, effects: [], color: "#ffd166", label: nextRecordingLabel(getProject(), "Voice Keys") };
         dispatch({ type: "addClip", clip });
         setKeysClipId(clip.id);
         sound.previewNote("C4", voiceInstrumentId(bufferId));
-        setKeysStatus("Tap the keys — then add it to the car! 🎹");
+        setKeysStatus("Tap the keys — then add it to the car!");
       },
     );
     const onKeysAudition = (row: number): void => {
@@ -706,7 +707,10 @@ export const Workshop: FC = () => {
       else if (phase === "move") sound.setThereminXY(x, 1 - y);
       else sound.thereminOff();
     };
-    const onMagicWave = (wave: ThereminWave): void => sound.setThereminWaveform(wave);
+    const onMagicWave = (wave: ThereminWave): void => {
+      setMagicWave(wave);
+      sound.setThereminWaveform(wave);
+    };
     const onMagicRecord = async (): Promise<void> => {
       const generation = magicGeneration.current;
       if (magicPhase.current === "idle") {
@@ -716,7 +720,7 @@ export const Workshop: FC = () => {
           if (generation !== magicGeneration.current) return;
           magicPhase.current = "recording";
           setMagicRecording(true);
-          setMagicStatus("Recording… drag to play, then Stop! ✨");
+          setMagicStatus("Recording… drag to play, then Stop!");
         } catch {
           if (generation !== magicGeneration.current) return;
           magicPhase.current = "idle";
@@ -734,9 +738,9 @@ export const Workshop: FC = () => {
         dispatch({ type: "addClip", clip });
         setMagicClipId(clip.id);
         sound.play(clip);
-        setMagicStatus("Nice! Send it to the car, or play more. ✨");
+        setMagicStatus("Nice! Send it to the car, or play more.");
       } catch {
-        setMagicStatus("Nothing captured — try again! ✨");
+        setMagicStatus("Nothing captured — try again!");
       } finally {
         if (generation === magicGeneration.current) magicPhase.current = "idle";
       }

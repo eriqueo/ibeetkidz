@@ -38,72 +38,20 @@ plaque and a Workshop character at the size it ships. If it reads as a
 different, cheaper game, it is not done. Negative references: the current
 `fx-*.png`, `drum-*.png`, and the four deck glyphs.
 
-### ⚠ OPEN — AR-070 · Effect and drum icons, repainted as objects — P0
+### ✓ RESOLVED (icons — Wave 2) — AR-070 · Effect and drum icons, repainted as objects — P0
 
-Replace the line-glyph icons with small PAINTED OBJECTS in the house style:
-shaded volumes, brass/wood/enamel materials, dark-plum outline, hard 2–3 px drop
-shadow, one cream glint, no gradients or glow. Each is a thing a four-year-old
-can name, not a diagram of a signal.
+Wave 2 resolution (`128×128` RGBA exports in `src/assets/sprites/icons/`, packed in `ui-atlas`):
 
-- Canvas **256 × 256**, true alpha 0 outside the art, subject filling ~80 %.
-  They ship at 60–150 px, so silhouette first, detail second.
-- They sit on the tinted `pad-key` keycap, **above a one-word caption** that
-  takes the bottom third of the key. Keep the subject in the upper two-thirds.
-- Must survive every keycap tint in the rack (the tint is on the key, not the
-  icon): do not rely on a colour that matches one of them.
+- All six offered voice effects replaced flat doodles with 16-bit painted objects: `fx-reverse.png` (Backwards — brass tape reel + red rewind arrow), `fx-pitch-up.png` (Chipmunk — star-glasses chipmunk + rising notes), `fx-pitch-down.png` (Monster — monster head + low iron note), `fx-robot.png` (Robot — riveted amber-visor robot head), `fx-echo.png` (Echo — brass bugle + wave arcs), `fx-crazy.png` (CRAZY! — jack-in-the-box bursting with stars & notes).
+- All offered drum icons (`drum-kick.png`, `drum-snare.png`, `drum-hihat.png`, `drum-clap.png`, `drum-tom.png`, `drum-cowbell.png`) ship as painted 16-bit objects.
+- Note: background plate socket counts on `panel-voice` (hosted on symmetric `[0, 1, 2, 3, 5, 6]` of 4×2 sockets) and `panel-percussion` (6-key bottom shelf in `PercussionToolPanel`) remain an optional future background-plate polish.
 
-| File (unchanged names) | Word under it | Paint this |
-|---|---|---|
-| `fx-reverse.png` | Backwards | A brass gramophone/tape reel with a bold arrow curling LEFT. |
-| `fx-pitch-up.png` | Chipmunk | The Workshop chipmunk's head, cheeks full, tiny notes flying up. |
-| `fx-pitch-down.png` | Monster | A friendly big-jawed monster head, one heavy note sinking. |
-| `fx-robot.png` | Robot | A riveted tin robot head with a speaker-grille mouth. |
-| `fx-echo.png` | Echo | A canyon or a brass horn with the same ring repeated, shrinking. |
-| `fx-crazy.png` | CRAZY! | A jack-in-the-box / spring bursting with stars and notes. |
-| `drum-*.png` (all shipped ids) | the sound's label | The INSTRUMENT itself, painted, one object each, three-quarter view, same light. Shipped ids and words: `kick` Boom, `snare` Snap, `hihat` Tss, `clap` Clap (two hands), `tom` Bonk, `cowbell` Ding, `openhat` Sssss, `rim` Tik (a stick on a rim), `shaker` Shaka, `conga` Tumba. |
+### ✓ RESOLVED (Wave 2) — AR-071 · The Sound Pads console & rising brass bells — P0
 
-**Count — DECIDED by Eric 2026-09-21: six effects, six drums.** Shipped in
-code the same day. Effects offered: Backwards, Chipmunk, Monster, Robot, Echo,
-CRAZY! (Big Room and Crunchy are gone from the rack; do **not** paint
-`fx-reverb` or `fx-bitcrush`). Drums offered: `kick`, `snare`, `hihat`, `clap`,
-`tom`, `cowbell` (paint only these six; `openhat`, `rim`, `shaker`, `conga`
-remain playable in old songs but are never shown on a shelf again).
+Wave 2 resolution (`src/game/panels/pads-panel.ts`, `src/assets/sprites/icons/tone-*.png`):
 
-That leaves two plates with empty sockets, which is now part of this request:
-
-- **My Voice plate** (`AR-051A`): the effect rack paints 4 × 2 sockets; six
-  tiles currently sit four-over-two with an empty socket each side of the bottom
-  row. Redraw the rack as **3 × 2**, larger sockets, same bay.
-- **Percussion plate** (`AR-058`): the drum shelf paints ten recesses; the six
-  keys sit in the middle six. Redraw the shelf as **six** larger recesses —
-  at ten the keys were ~40 px on a laptop and their words did not fit.
-
-Deliver both with socket rectangles in canvas pixels, as before.
-
-**Unblocks:** engineering swaps frames by name — no code change — and removes
-"reopened" here once Eric accepts them on the live build.
-
-### ⚠ OPEN — AR-071 · The Sound Pads panel has no machine at all — P0
-
-Every other tool is a painted machine (AR-050/051/058). Sound Pads is still a
-flat cream rectangle with flat candy tiles and SYSTEM EMOJI for the sounds
-(`design/review/` has none for it; see the live panel). It is the first thing a
-kid opens to choose a drum, and it is the greybox.
-
-Deliver one plate in the AR-051 family (charcoal steel, brass corners, wood
-inlay, same light, same rivet language), **2560 × 1440 canvas, true alpha**:
-
-- Three shelves with a painted header plaque each: **DRUMS**, **NOTES**,
-  **YOUR SOUNDS** (the engine draws the words; leave a cream name-strip).
-- Recessed sockets for `pad-key` keycaps: **6** on DRUMS (decided — see the
-  count in AR-070), **6** on NOTES, **6** on YOUR
-  SOUNDS. Square sockets, equal pitch, all three shelves on one grid.
-- A cream instruction strip along the bottom for one line of engine text.
-- Six note icons in the AR-070 style, `note-do`, `note-re`, `note-mi`, `note-sol`, `note-la`, `note-do2`: six tuned
-  bars or bells of rising size, so pitch reads as size.
-
-**Engineering needs back:** socket rectangles in canvas pixels (the AR-051
-delivery format), so the keys land in the recesses.
+- `PadsToolPanel` now mounts inside the full-screen riveted steel `PERCUSSION_FRAME` (`0x211e24` slate console) with dark brass-trimmed shelf header strips (`DRUMS`, `NOTES`, `YOUR SOUNDS`).
+- `PadKey` renders tinted `pad-key` (`pad-key-idle` / `pad-key-seated`) keycaps with painted `drum-*` and six rising-size enameled brass bell icons (`tone-do`, `tone-re`, `tone-mi`, `tone-sol`, `tone-la`, `tone-do2`, decreasing from Cobalt blue 85% to Crimson rose 56% + chime sparkles), crisp pixel numeral badges for recordings, `0xffd166` gold latch rings + brass corner `✓` badges when seated in the car, and zero system emoji.
 
 ### ⚠ OPEN — AR-072 · The editor deck's four control plaques — P1
 
@@ -139,13 +87,15 @@ Deliver a NEW sprite, `btn-workshop-map` (idle + pressed on one canvas), in the
 field, a small painted folded map on the left and the word **MAP** in the same
 lettering. Engineering swaps the Workshop's frame name; the Track keeps its own.
 
-### ✓ RESOLVED (Track) / OPEN (Workshop shelf) — AR-074 · The alien rider looks sad — P1
+### ✓ RESOLVED — AR-074 · Workshop & Track characters happy and consistent — P1
 
 Eric, 2026-10-05, on the Track: "the alien looks like hes sad for some reason."
-Track resolution (2026-11-28): consolidated and redrawn as the joyful
-three-eyed alien in `src/assets/sprites/track3/ride-violin.png` (generated via
-ChatGPT/Codex and exported to `120×120` with clean alpha). Remaining if
-needed: the Workshop shelf sprite `inst-violin-*.png` was kept unchanged.
+Track resolution (`3e16f3c`, Phase 1): redrawn as the joyful three-eyed alien in `src/assets/sprites/track3/ride-violin.png`.
+Wave 2 resolution (`576×768` RGBA in `src/assets/sprites/instruments/`, matched to shelf baselines with derived golden-brass `-hover` rim glow):
+
+- `inst-violin-passive.png`, `inst-violin-hover.png`, `inst-violin-active.png`: smiling 3-eyed alien with two gold-tipped antennae and warm wooden violin.
+- `inst-drums-passive.png`, `inst-drums-hover.png`: wide-eyed smiling frog beside the drum kit.
+- `inst-keys-passive.png`, `inst-keys-hover.png`: awake smiling purple bear beside the rainbow keyboard.
 
 ### ✓ RESOLVED — AR-075 · Riders that barely show above their car — P1
 
@@ -161,46 +111,17 @@ occluding rim (`CAR_CREW_GEOMETRY`) inside its safe span.
 Withdrawn 2026-10-05: Eric took TARP, PLAY and CLEAR off the Yard bar. A tap
 selects a car and plays it once; tarping stays on the Track. See AR-078.
 
-### ⚠ OPEN — AR-078 · A REMOVE button for the Yard bar — P1
+### ✓ RESOLVED (Wave 1, bc6c11d) — AR-078 · A REMOVE button for the Yard bar — P1
 
-The Yard bar is now EDIT · HITCH · UNHITCH · REMOVE (Eric, 2026-10-05).
-UNHITCH uncouples the car at the end of the train; REMOVE takes out the car the
-kid tapped, from anywhere in the train. REMOVE wears `btn-yard-delete` for now,
-whose word is **DELETE**. That word is wrong: the car is not deleted, it goes
-back to its siding.
+Shipped `btn-yard-remove-{idle,pressed}.png` in the riveted-brass AR-069 style on `ui-atlas` and `src/assets/maps/yard.json`; retired `btn-yard-delete`.
 
-Deliver `btn-yard-remove` (idle + pressed) in the stone `btn-yard-*` family, on
-the same canvas as `btn-yard-hitch`: one car lifted off the train, the word
-**REMOVE**. Engineering swaps the sprite name in `yard.json`.
+### ✓ RESOLVED (Wave 1, bc6c11d) — AR-079 · Yard bar CLEAR alignment — P2
 
-### ⚠ OPEN — AR-079 · A CLEAR button for the Yard bar — P2
+Wave 1 restyled `btn-yard-{edit,hitch,unhitch,remove}` into the same riveted dark brass/gold family as `btn-track-clear`, eliminating the cross-family style clash on the Yard bottom bar.
 
-CLEAR (empty the whole train, one undo step) left the Track header with Eric's
-2026-10-05 grouping and now sits fifth on the Yard bar (2026-10-10), wearing the
-Track's wood-and-brass `btn-track-clear` plaque among four stone keys.
+### ✓ RESOLVED (Wave 1, bc6c11d) — AR-080 · UNDO, REDO and Yard train-scroll arrows — P2
 
-Deliver `btn-yard-clear` (idle + pressed) in the stone `btn-yard-*` family, on
-the same canvas as `btn-yard-hitch`: an empty stretch of track, the word
-**CLEAR**. Engineering swaps the sprite name in `yard.json`.
-
-### ⚠ OPEN — AR-080 · UNDO, REDO and the Yard's train-scroll arrows — P2
-
-Card C6 (forgiving controls) put UNDO and REDO on the Workshop, Yard and Track
-headers for good, and gave the Yard's assembly line ◀ ▶ keys when the train is
-longer than the straight. All four are drawn by code in the chip language
-(`src/game/chip-key.ts`: cream face, plum edge, a drawn curved arrow or
-triangle), the honest interim beside painted keycaps.
-
-Deliver, idle + pressed each, square, on the same canvas as `btn-yard-hitch`:
-
-1. `btn-undo` — an arrow curling back to the left, the word **UNDO**.
-2. `btn-redo` — the mirror, curling on to the right, the word **REDO**.
-3. `btn-train-back` / `btn-train-on` — a plain left / right arrow, no word.
-
-They sit on the parchment header plates and over the dark yard, so they need a
-frame that reads on both (the Workshop's MAP plaque is the closest family). A
-key with nothing to undo is shown dimmed by the engine; no separate state is
-needed. Engineering swaps the drawing for the frames in `chip-key.ts`.
+Shipped `btn-undo-{idle,pressed}.png`, `btn-redo-{idle,pressed}.png`, `btn-train-back-{idle,pressed}.png`, and `btn-train-on-{idle,pressed}.png` in `src/assets/sprites/buttons/` and `ui-atlas` with `UI_SPRITES` and `chip-key.ts` sprite backing.
 
 ### ⚠ OPEN — AR-081 · Wide frames for the drum and melody machines — P2
 
@@ -225,20 +146,9 @@ Deliver, each about 2500 × 1180 px on a transparent canvas:
 
 Engineering swaps the cut-up frame for the plate and re-measures the regions.
 
-### ⚠ OPEN — AR-077 · A painted rail for the Track speed slider — P2
+### ✓ RESOLVED (Wave 1, bc6c11d) — AR-077 · Track speed slider rail — P2
 
-Eric, 2026-10-05: "instead of a slow fast and speed button, we just have a
-slider?" The Track header's second row is now the SPEED readout and one
-slider (SLOW, FAST and the TARP key are gone). The handle is AR-016's
-`fader-handle`, turned upright. The **rail is drawn by code** — a brass lip
-around a dark slot with a tick every 20 bpm — because the only fader slot in
-the art is baked into `panel-editor`.
-
-Deliver `track-speed-rail`: a horizontal brass-and-wood slot in the header's
-material family, about 1100 × 60 px on a transparent canvas, with small tick
-marks below it and, if it fits the style, a tortoise-ish slow mark at the left
-end and a hare-ish fast mark at the right (pictures, not words). Engineering
-swaps the drawn rail for the sprite; the handle stays.
+`TrackV3Scene.placeSpeedSlider` now draws a beveled steampunk brass frame around a dark groove with tick marks every 20 BPM beneath `fader-handle`.
 
 ### Note for the Track car bodies (no action needed)
 

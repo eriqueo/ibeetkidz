@@ -31,6 +31,7 @@
 // that same progress — see `placeTrain`. Direction + speed are visual / tempo
 // controls owned by React.
 import Phaser from "phaser";
+import { bindRelease } from "../chip-key.ts";
 import { BackgroundScene } from "./BackgroundScene.ts";
 import { EventBus } from "../EventBus.ts";
 import { SCENE_BG_V2 } from "../assets.ts";
@@ -278,7 +279,6 @@ export class TrackScene extends BackgroundScene {
       .setDepth(11);
     this.sendHit = this.add.rectangle(0, 0, 10, 10, 0xffffff, 0).setDepth(12);
     this.sendHit.setInteractive({ useHandCursor: true });
-    let armed = false;
     // The plaque's own pressed art is the feedback when it exists; the chip
     // fallback keeps the text nudge it always had.
     const press = (down: boolean): void => {
@@ -289,19 +289,11 @@ export class TrackScene extends BackgroundScene {
       }
       this.sendText?.setScale(down ? 0.94 : 1);
     };
-    this.sendHit.on("pointerdown", () => {
-      if (this.sendState.kind !== "idle") return;
-      armed = true;
-      press(true);
-    });
-    const restore = (): void => press(false);
-    this.sendHit.on("pointerout", () => { armed = false; restore(); });
-    this.sendHit.on("pointerup", () => {
-      restore();
-      if (!armed) return;
-      armed = false;
-      if (this.sendState.kind === "idle") EventBus.emit("track-send");
-    });
+    bindRelease(
+      this.sendHit,
+      () => { if (this.sendState.kind === "idle") EventBus.emit("track-send"); },
+      (down) => press(down && this.sendState.kind === "idle"),
+    );
 
     this.sendPanel = new SendSongPanel(this);
   }
@@ -925,14 +917,7 @@ export class TrackScene extends BackgroundScene {
     );
     c.setInteractive(hit, Phaser.Geom.Rectangle.Contains);
     if (c.input) c.input.cursor = "pointer";
-    let armed = false;
-    c.on("pointerdown", () => { armed = true; });
-    c.on("pointerout", () => { armed = false; });
-    c.on("pointerup", () => {
-      if (!armed) return;
-      armed = false;
-      EventBus.emit("track-car-mute-toggled", car.id);
-    });
+    bindRelease(c, () => EventBus.emit("track-car-mute-toggled", car.id));
     return c;
   }
 

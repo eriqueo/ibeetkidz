@@ -51,7 +51,7 @@ export async function tapMelodyCell(
       && cell?.input
       && cell.x > 0
       && cell.y > 0
-      && panel.titleText?.text !== "🎹 Melody",
+      && panel.titleText?.text !== "Melody",
     );
   }, { rowFromTop, step });
   const point = await page.evaluate(({ rowFromTop, step }) => {

@@ -19,13 +19,13 @@ current measurements; earlier release baselines remain in Git history. The
 
 ## Resource measurements
 
-| Resource | Before repair | Current |
+| Resource | Before repair | Current (Wave 2) |
 |---|---:|---:|
 | WebGL backing buffer | fixed 2560 × 1440 | display CSS × pixel density, capped at 2560 × 1440 |
 | Layout coordinates | 2560 × 1440 | unchanged |
-| UI atlas decoded RGBA | 243,236,864 bytes | 142,139,276 bytes |
-| UI atlas PNG payload | 3,877,979 bytes | 24,075,407 bytes |
-| UI frames / pages | 114 / 4 | 114 / 3 |
+| UI atlas decoded RGBA | 243,236,864 bytes | 130,809,240 bytes (124.75 MiB) |
+| UI atlas payload | 3,877,979 bytes | 20,784,314 bytes (2 lossless WebP pages) |
+| UI frames / pages | 114 / 4 | 123 / 2 |
 
 Decoded bytes are width × height × four, including atlas padding. They are not
 measured total GPU allocation. Framebuffers, drivers and other textures add cost.
@@ -323,6 +323,18 @@ figures below are the previous measurement.
 |---|---:|---:|
 | `dist/` | 102 | 36,445,722 |
 | `dist-gh/` | 102 | 36,445,842 |
+
+- **Wave 2 UI/UX Art & Tool Panels + Phase 3 Input/Monolith Cleanup (atop `bc6c11d`):**
+  - Replaced all 6 offered voice effect icons (`fx-{reverse,pitch-up,pitch-down,robot,echo,crazy}.png`) and all 6 note bell icons (`tone-{do,re,mi,sol,la,do2}.png`, rising-size enameled brass bells) at `128×128` RGBA (`src/assets/sprites/icons/`), plus happy awake Workshop shelf characters (`inst-drums-{passive,hover}.png`, `inst-keys-{passive,hover}.png`, `inst-violin-{passive,hover,active}.png` at `576×768` RGBA with derived 3px golden-brass `-hover` rims).
+  - UI multiatlas (`scripts/build_ui_atlas.py`): `123` frames, `2` pages (`ui-atlas-0.webp` `5,422,324` B `4095×4082`, `ui-atlas-1.webp` `15,361,990` B `3960×4037`; `130,809,240` bytes = `124.75 / 128 MiB` decoded RGBA).
+  - Split `src/game/tool-panels.ts` into `src/game/panels/{panel-chrome,voice-panels,pads-panel,percussion-panel,magic-panel,melody-panel}.ts` with a pure barrel at `src/game/tool-panels.ts`; rebuilt Sound Pads (`PadsToolPanel`) inside full-screen `PERCUSSION_FRAME` + `0x211e24` slate with brass shelf bars, painted `pad-key` keycaps, numeral badges for recordings, and `0xffd166` `inCar` latch rings + `✓` badges; added drawn vector waveform curves + active latch on Magic Pad; replaced Percussion row mute emoji with vector speaker glyph; removed raw emojis across all panel titles/buttons and `Workshop.tsx`.
+  - Phase 3 cleanup: unified `bindRelease` across all scenes and UI controls via Phaser-free `src/game/press.ts` + `src/game/chip-key.ts`, extracted pure buffer DSP/key ops from `tone-sound-port.ts` into `src/adapters/audio-buffer-ops.ts`, and extracted `src/game/track/{track-greybox,track-terrain-math}.ts` from `TrackV3Scene.ts`.
+  - Verification (`hwc-work`, `PW_PORT=5298`): `npm run typecheck` `0` errors, `npm run lint` `0` errors / `0` warnings, `npm test` `56` files / `807` tests passed, full Playwright E2E `89 passed, 1 skipped` (`2.3m`), all 6 `1280×720` Wave 2 screenshots visually inspected with `0` browser errors.
+
+| Wave 2 artifact | Files | Bytes | Checksum (SHA-256) |
+|---|---:|---:|---|
+| `dist/` | 102 | 36,535,863 | — |
+| `dist-gh/` | 102 | 36,535,983 | `index.html`: `912ec52e…` / `index-COySb4aU.js`: `b17ba71e…` |
 
 The image checker regenerates into a temporary directory and compares JSON and
 decoded PNG pixels. Regeneration uses the pinned Python requirements:

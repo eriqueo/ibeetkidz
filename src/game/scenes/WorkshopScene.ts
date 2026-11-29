@@ -560,15 +560,7 @@ export class WorkshopScene extends BackgroundScene {
       icon.setScale(scale);
       label.setScale(scale);
     };
-    let armed = false;
-    hit.on("pointerdown", () => { armed = true; setContentScale(0.94); });
-    hit.on("pointerout", () => { armed = false; setContentScale(1); });
-    hit.on("pointerup", () => {
-      setContentScale(1);
-      if (!armed) return;
-      armed = false;
-      onPress();
-    });
+    bindRelease(hit, onPress, (pressed) => setContentScale(pressed ? 0.94 : 1));
     return this.add.container(0, 0, [chip, icon, label, hit]);
   }
 
@@ -816,18 +808,16 @@ export class WorkshopScene extends BackgroundScene {
     this.model.crew.forEach((member) => {
       const def = UI_SPRITES[member.key] ?? UI_SPRITES["inst-drums"]!;
       const img = this.add.image(0, 0, UI_ATLAS_KEY, def.base).setDepth(DEPTH_RIDER);
-      let armed = false;
-      img.on("pointerdown", () => { armed = true; img.setFrame(def.states["hover"] ?? def.base); });
-      img.on("pointerout", () => { armed = false; img.setFrame(def.base); });
-      img.on("pointerup", () => {
-        img.setFrame(def.base);
-        if (!armed) return;
-        armed = false;
-        // Straight to the character's own editor — the kid tapped the husky,
-        // so the husky's piano opens, not the whole-train board.
-        if (member.action.kind === "melody") EventBus.emit("workshop-edit-melody", member.action.layerId);
-        else EventBus.emit("workshop-open-tool", "beat-grid");
-      });
+      bindRelease(
+        img,
+        () => {
+          // Straight to the character's own editor — the kid tapped the husky,
+          // so the husky's piano opens, not the whole-train board.
+          if (member.action.kind === "melody") EventBus.emit("workshop-edit-melody", member.action.layerId);
+          else EventBus.emit("workshop-open-tool", "beat-grid");
+        },
+        (pressed) => img.setFrame(pressed ? (def.states["hover"] ?? def.base) : def.base),
+      );
       this.riders.push({ member, img, def, cx: 0, cy: 0 });
     });
   }
@@ -1256,10 +1246,7 @@ export class WorkshopScene extends BackgroundScene {
     this.pickerTiles = CAR_TYPES.map((type) => {
       const def = UI_SPRITES[`btn-picker-${type}`]!;
       const img = this.add.image(0, 0, UI_ATLAS_KEY, def.base).setOrigin(0.5).setInteractive({ useHandCursor: true });
-      let armed = false;
-      img.on("pointerdown", () => { armed = true; });
-      img.on("pointerout", () => { armed = false; });
-      img.on("pointerup", () => { if (armed) { armed = false; this.chooseCarType(type); } });
+      bindRelease(img, () => this.chooseCarType(type));
       const caption = this.add
         .text(0, 0, PICKER_CAPTIONS[type], { ...LCD_STYLE, fontSize: "16px", color: LCD_PLUM })
         .setOrigin(0.5);
@@ -1699,15 +1686,7 @@ export class WorkshopScene extends BackgroundScene {
       .setOrigin(0.5);
     const hit = this.add.rectangle(0, 0, 10, 10, 0xffffff, 0);
     hit.setInteractive({ useHandCursor: true });
-    let armed = false;
-    hit.on("pointerdown", () => { armed = true; label.setScale(0.94); });
-    hit.on("pointerout", () => { armed = false; label.setScale(1); });
-    hit.on("pointerup", () => {
-      label.setScale(1);
-      if (!armed) return;
-      armed = false;
-      EventBus.emit("workshop-surprise");
-    });
+    bindRelease(hit, () => EventBus.emit("workshop-surprise"), (pressed) => label.setScale(pressed ? 0.94 : 1));
     return this.add.container(0, 0, [hintPlate, hint, chip, label, hit]).setDepth(6);
   }
 

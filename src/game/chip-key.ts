@@ -2,7 +2,10 @@
 // the treatment the "put it back" chip and the LCDs already use — or backed
 // by a painted atlas sprite card when `opts.sprite` is loaded in `ui-atlas`.
 import Phaser from "phaser";
+import { bindRelease } from "./press.ts";
 import { UI_ATLAS_KEY, UI_SPRITES, hasUiFrame, placeUiSprite, type UiSpriteDef } from "./ui-sprites.ts";
+
+export { bindRelease };
 
 const FACE = 0xe9d7ac;
 export const CHIP_KEY_INK = 0x2b2440;
@@ -14,28 +17,6 @@ const DISABLED_TINT = 0xa89f92;
 /** Return the cancellation used when a control is withdrawn mid-gesture. */
 export function bindChipPress(hit: Phaser.GameObjects.Rectangle, face: Phaser.GameObjects.Container, onPress: () => void): () => void {
   return bindRelease(hit, onPress, (pressed) => face.setScale(pressed ? 0.95 : 1));
-}
-
-export function bindRelease(hit: Phaser.Events.EventEmitter, onPress: () => void, feedback?: (pressed: boolean) => void): () => void {
-  let owner: Phaser.Input.Pointer | null = null;
-  const cancel = () => {
-    owner = null;
-    feedback?.(false);
-  };
-  hit.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
-    if (owner) return;
-    owner = pointer;
-    feedback?.(true);
-  });
-  hit.on("pointerout", (pointer: Phaser.Input.Pointer) => {
-    if (pointer === owner) cancel();
-  });
-  hit.on("pointerup", (pointer: Phaser.Input.Pointer) => {
-    if (pointer !== owner) return;
-    cancel();
-    if (!pointer.wasCanceled) onPress();
-  });
-  return cancel;
 }
 
 export interface ChipKeyOptions {

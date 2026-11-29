@@ -17,6 +17,7 @@
 // adapter; sprites are then content-fitted via `placeUiSprite`. EventBus is the
 // only runtime dependency (the hexagonal boundary).
 import type Phaser from "phaser";
+import { bindRelease } from "./press.ts";
 import { EventBus } from "./EventBus.ts";
 import type { TiledSpawn } from "./TiledParser.ts";
 import { emitTiledAction } from "./tiled-actions.ts";
@@ -96,21 +97,18 @@ function setContentInteractive(img: Phaser.GameObjects.Image, def: UiSpriteDef):
 function wireButton(scene: Phaser.Scene, img: Phaser.GameObjects.Image, def: UiSpriteDef, spawn: TiledSpawn): void {
   const idle = def.states["idle"] ?? def.base;
   const pressed = def.states["pressed"];
-  let armed = false;
   setContentInteractive(img, def);
-  const down = (): void => {
-    armed = true;
-    if (pressed) img.setFrame(pressed);
-    else {
-      // No pressed art (e.g. some car buttons): fall back to a scale pop.
-      img.setScale(img.scaleX * PRESS_SCALE, img.scaleY * PRESS_SCALE);
-      scene.tweens.add({ targets: img, scaleX: img.scaleX / PRESS_SCALE, scaleY: img.scaleY / PRESS_SCALE, duration: PRESS_MS });
+  bindRelease(img, () => fire(spawn), (down) => {
+    if (pressed) {
+      img.setFrame(down ? pressed : idle);
+      return;
     }
-  };
-  const restore = (): void => { if (pressed) img.setFrame(idle); };
-  img.on("pointerdown", down);
-  img.on("pointerup", () => { restore(); if (armed) { armed = false; fire(spawn); } });
-  img.on("pointerout", () => { armed = false; restore(); });
+    if (down) {
+      const sx = img.scaleX, sy = img.scaleY;
+      img.setScale(sx * PRESS_SCALE, sy * PRESS_SCALE);
+      scene.tweens.add({ targets: img, scaleX: sx, scaleY: sy, duration: PRESS_MS });
+    }
+  });
 }
 
 /** Wire an instrument sprite: passive → hover → active, emit on an armed release. */
@@ -118,15 +116,10 @@ function wireInstrument(img: Phaser.GameObjects.Image, def: UiSpriteDef, spawn: 
   const passive = def.states["passive"] ?? def.base;
   const hover = def.states["hover"] ?? passive;
   const active = def.states["active"] ?? passive;
-  let armed = false;
   setContentInteractive(img, def);
   img.on("pointerover", () => img.setFrame(hover));
-  img.on("pointerout", () => { armed = false; img.setFrame(passive); });
-  img.on("pointerdown", () => { armed = true; img.setFrame(active); });
-  img.on("pointerup", () => {
-    img.setFrame(hover);
-    if (armed) { armed = false; fire(spawn); }
-  });
+  bindRelease(img, () => fire(spawn), (down) => img.setFrame(down ? active : hover));
+  img.on("pointerout", () => img.setFrame(passive));
 }
 
 /** Parse a Tiled `fill` colour ("#ff8800" / "ff8800") to a Phaser int. */
@@ -146,16 +139,15 @@ function makeHit(scene: Phaser.Scene, spawn: TiledSpawn, rect: Rect, cam: Camera
     .rectangle(p.x, p.y, p.width, p.height, paint ?? 0xffffff, paint === undefined ? 0 : (spawn.fillAlpha ?? 1))
     .setDepth(depth);
   if (spawn.action !== undefined) {
-    let armed = false;
     hit.setInteractive({ useHandCursor: true });
-    hit.on("pointerdown", () => {
-      armed = true;
-      hit.setScale(PRESS_SCALE);
-      scene.tweens.add({ targets: hit, scale: 1, duration: PRESS_MS });
+    bindRelease(hit, () => fire(spawn), (down) => {
+      if (down) {
+        hit.setScale(PRESS_SCALE);
+        scene.tweens.add({ targets: hit, scale: 1, duration: PRESS_MS });
+      } else {
+        hit.setScale(1);
+      }
     });
-    const restore = (): void => { hit.setScale(1); };
-    hit.on("pointerup", () => { restore(); if (armed) { armed = false; fire(spawn); } });
-    hit.on("pointerout", () => { armed = false; restore(); });
   }
   return hit;
 }
