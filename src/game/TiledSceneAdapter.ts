@@ -88,6 +88,7 @@ export function spawnTiledScene(
     const hit = scene.add
       .rectangle(p.x, p.y, p.width, p.height, 0xffffff, 0)
       .setDepth(hitDepth);
+    hit.setData?.("focusName", s.id || s.label || "");
 
     const action = s.action;
     if (action !== undefined) {

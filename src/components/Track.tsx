@@ -273,6 +273,10 @@ export const Track: FC = () => {
       engine.stop(); // also drops every mode latch — flat ground on stop
       reconcileStoppedRideVisuals();
     };
+    const onTogglePlay = () => {
+      if (engine.isPlaying) onStop();
+      else onPlay();
+    };
     const onTempo = (delta: number) => setTempo(projectRef.current.tempoBpm + delta);
     // The side-scroller's slider sends where it was let go, not a step.
     const onTempoSet = (bpm: number) => setTempo(bpm);
@@ -343,6 +347,7 @@ export const Track: FC = () => {
     };
     EventBus.on("transport-play", onPlay);
     EventBus.on("transport-stop", onStop);
+    EventBus.on("transport-toggle", onTogglePlay);
     EventBus.on("tempo-changed", onTempo);
     EventBus.on("tempo-set", onTempoSet);
     EventBus.on("track-nav", onNav);
@@ -358,6 +363,7 @@ export const Track: FC = () => {
       if (modeIntentsRef.current === modeIntents) modeIntentsRef.current = null;
       EventBus.off("transport-play", onPlay);
       EventBus.off("transport-stop", onStop);
+      EventBus.off("transport-toggle", onTogglePlay);
       EventBus.off("tempo-changed", onTempo);
       EventBus.off("tempo-set", onTempoSet);
       EventBus.off("track-nav", onNav);

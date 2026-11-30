@@ -151,7 +151,7 @@ export class PanelButton {
       this.captionCols = opts.captionCols ?? opts.caption.length;
       this.label.setColor(TEXT).setStroke("#1a1210", 4);
     }
-    this.container = scene.add.container(0, 0, kids);
+    this.container = scene.add.container(0, 0, kids).setData("focusName", opts.caption ?? text);
     this.hit = new Phaser.Geom.Rectangle(-5, -5, 10, 10);
     this.container.setInteractive(this.hit, Phaser.Geom.Rectangle.Contains);
     if (this.container.input) this.container.input.cursor = "pointer";
@@ -262,7 +262,10 @@ export class PanelButton {
     };
   }
 
-  setText(t: string): void { this.label.setText(t); }
+  setText(t: string): void {
+    this.label.setText(t);
+    if (t.length > 0) this.container.setData("focusName", t);
+  }
   setFill(c: number): void {
     this.fill = c;
     this.bg.setFillStyle(c, 1);
@@ -273,6 +276,7 @@ export class PanelButton {
   setEnabled(v: boolean): void {
     this.enabled = v;
     this.container.setAlpha(v ? 1 : 0.4);
+    this.container.setData("focusDisabled", !v);
   }
 }
 
@@ -298,7 +302,16 @@ export abstract class BaseToolPanel extends Phaser.GameObjects.Container {
     this.toolId = toolId;
     scene.add.existing(this);
     this.setDepth(50).setVisible(false);
-    this.backdrop = scene.add.rectangle(0, 0, 10, 10, 0x000000, 0.62).setOrigin(0).setInteractive();
+    this.backdrop = scene.add
+      .rectangle(0, 0, 10, 10, 0x000000, 0.62)
+      .setOrigin(0)
+      .setInteractive()
+      .setData("focusBackdrop", true)
+      .setData("focusBack", () => {
+        const s = this.scene as { dismissPanel?: () => void };
+        if (s.dismissPanel) s.dismissPanel();
+        else EventBus.emit("tool-closed");
+      });
     this.shadow = scene.add.rectangle(0, 0, 10, 10, PANEL_EDGE, 0.55).setOrigin(0);
     this.frame = scene.add.rectangle(0, 0, 10, 10, PANEL_BG, 1).setStrokeStyle(4, PANEL_EDGE).setOrigin(0);
     this.headerImg = scene.add

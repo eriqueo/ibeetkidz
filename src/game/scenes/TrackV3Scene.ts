@@ -905,6 +905,14 @@ export class TrackV3Scene extends Phaser.Scene {
       this.speedHandle?.setX(xForBpm(bpm, rail));
       this.tempoText?.setText(String(Math.round(bpm)));
     };
+    hit.setData("focusAdjust", {
+      step: (delta: number): void => {
+        const current = Number.parseInt(this.tempoText?.text ?? "", 10) || this.committedTempo;
+        const next = Phaser.Math.Clamp(Math.round((current + delta * 10) / 5) * 5, MIN_BPM, MAX_BPM);
+        show(next);
+        if (next !== this.committedTempo) EventBus.emit("tempo-set", next);
+      },
+    });
     // `pointer.x` is in DRAWING-BUFFER pixels: `installSceneProjection` zooms
     // the camera to fit the 2560-wide design onto the canvas. The rail is in
     // design pixels, so every reading goes through the camera.

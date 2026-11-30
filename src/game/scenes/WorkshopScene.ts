@@ -512,11 +512,16 @@ export class WorkshopScene extends BackgroundScene {
     this.boardBackdrop = this.add
       .rectangle(0, 0, 10, 10, 0x000000, 0.66)
       .setOrigin(0)
-      .setInteractive();
+      .setInteractive()
+      .setData("focusBackdrop", true)
+      .setData("focusBack", () => this.dismissPanel());
     // Tapping outside the board closes it — the forgiving way out, alongside
     // the explicit chip. (Eric: "then you click okay when you're ready".)
     this.cancelBackdropPress = bindRelease(this.boardBackdrop, () => this.closeBoard());
-    this.board = this.add.image(0, 0, UI_ATLAS_KEY, UI_SPRITES["sequencer-chalkboard"]!.base).setInteractive();
+    this.board = this.add
+      .image(0, 0, UI_ATLAS_KEY, UI_SPRITES["sequencer-chalkboard"]!.base)
+      .setInteractive()
+      .setData("focusSkip", true);
     this.boardSounds = this.makeBoardChip(
       "SOUNDS",
       "workshop-board:sounds",
@@ -587,7 +592,14 @@ export class WorkshopScene extends BackgroundScene {
     this.boardModal?.setVisible(false);
   }
 
+  private canDismiss: () => boolean = () => true;
+
+  setCanDismiss(fn: () => boolean): void {
+    this.canDismiss = fn;
+  }
+
   dismissPanel(): void {
+    if (!this.canDismiss()) return;
     if (this.activeTool) EventBus.emit("tool-closed");
     else if (this.paintOpen) this.closePaintBox();
     else if (this.pickerOpen) this.closeCarPicker();
@@ -807,7 +819,10 @@ export class WorkshopScene extends BackgroundScene {
     this.riders = [];
     this.model.crew.forEach((member) => {
       const def = UI_SPRITES[member.key] ?? UI_SPRITES["inst-drums"]!;
-      const img = this.add.image(0, 0, UI_ATLAS_KEY, def.base).setDepth(DEPTH_RIDER);
+      const img = this.add
+        .image(0, 0, UI_ATLAS_KEY, def.base)
+        .setDepth(DEPTH_RIDER)
+        .setData("focusName", `workshop-rider:${member.key}`);
       bindRelease(
         img,
         () => {
@@ -978,7 +993,9 @@ export class WorkshopScene extends BackgroundScene {
     this.paintBackdrop = this.add
       .rectangle(0, 0, 10, 10, 0x000000, 0.56)
       .setOrigin(0)
-      .setInteractive();
+      .setInteractive()
+      .setData("focusBackdrop", true)
+      .setData("focusBack", () => this.dismissPanel());
     this.cancelPaintBackdropPress = bindRelease(this.paintBackdrop, () => this.closePaintBox());
     this.paintFrameG = this.add.graphics();
     this.paintTitle = this.add
@@ -1233,7 +1250,9 @@ export class WorkshopScene extends BackgroundScene {
     this.pickerBackdrop = this.add
       .rectangle(0, 0, 10, 10, 0x000000, 0.56)
       .setOrigin(0)
-      .setInteractive();
+      .setInteractive()
+      .setData("focusBackdrop", true)
+      .setData("focusBack", () => this.dismissPanel());
     this.cancelPickerBackdropPress = bindRelease(this.pickerBackdrop, () => this.closeCarPicker());
     this.pickerFrameG = this.add.graphics();
     this.pickerClose = new PanelButton(this, "✕", () => this.closeCarPicker(), 0x7a2540, {
@@ -1522,7 +1541,8 @@ export class WorkshopScene extends BackgroundScene {
         .rectangle(0, 0, 10, 10, colorInt, 0.1)
         .setOrigin(0, 0.5)
         .setDepth(3)
-        .setInteractive({ useHandCursor: true });
+        .setInteractive({ useHandCursor: true })
+        .setData("focusSkip", true);
       band.on("pointerdown", () => EventBus.emit("workshop-layer-selected", lane.id));
       // Row icon: the instrument's own sprite chalked onto the board's label
       // column (per-track art, design doc §2). Emoji text is the fallback.

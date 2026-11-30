@@ -504,6 +504,7 @@ export class YardScene extends BackgroundScene {
       const enabled = states[element.spawn.id];
       if (enabled === undefined) continue;
       element.image?.setAlpha(enabled ? 1 : 0.44);
+      element.image?.setData("focusDisabled", !enabled);
       if (element.image) {
         if (enabled) element.image.clearTint();
         else element.image.setTint(0xa89f92);
@@ -531,7 +532,8 @@ export class YardScene extends BackgroundScene {
   ): void {
     const hit = this.carHitRect(carType, scale);
     token.setInteractive(hit, Phaser.Geom.Rectangle.Contains);
-    if (token.input) token.input.cursor = "pointer";
+    if (token.input) token.input.cursor = "grab";
+    token.setData("focusName", `yard-palette:${partId}`);
     token.on("pointerdown", () => this.selectPaletteCar(partId));
   }
 
@@ -546,6 +548,18 @@ export class YardScene extends BackgroundScene {
     const hit = this.carHitRect(slot.carType, scale);
     token.setInteractive(hit, Phaser.Geom.Rectangle.Contains);
     if (token.input) token.input.cursor = "grab";
+    token.setData("focusName", `yard-train:${index}`);
+    token.setData("focusReorder", (dir: -1 | 1) => {
+      if (this.busy) return;
+      const to = Phaser.Math.Clamp(index + dir, 0, Math.max(0, this.train.length - 1));
+      if (to === index) return;
+      const order = moveTrainOrder(
+        this.train.map((c) => c.instanceId),
+        index,
+        to,
+      );
+      EventBus.emit("yard-reorder-train", order);
+    });
     this.input.setDraggable(token);
     const homeDepth = token.depth;
     let homeY = token.y;

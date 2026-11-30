@@ -138,6 +138,7 @@ function makeHit(scene: Phaser.Scene, spawn: TiledSpawn, rect: Rect, cam: Camera
   const hit = scene.add
     .rectangle(p.x, p.y, p.width, p.height, paint ?? 0xffffff, paint === undefined ? 0 : (spawn.fillAlpha ?? 1))
     .setDepth(depth);
+  hit.setData?.("focusName", spawn.id || spawn.label || "");
   if (spawn.action !== undefined) {
     hit.setInteractive({ useHandCursor: true });
     bindRelease(hit, () => fire(spawn), (down) => {
@@ -179,6 +180,7 @@ export function spawnUiLayer(
     }
 
     const img = scene.add.image(0, 0, UI_ATLAS_KEY, def.base).setOrigin(0.5);
+    img.setData?.("focusName", spawn.id || spawn.label || "");
     placeUiSprite(img, def, target);
 
     if (spawn.klass === "panel") {

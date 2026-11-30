@@ -93,14 +93,21 @@ export class MagicToolPanel extends BaseToolPanel {
   private pending = false;
   private dragging = false;
   private zoneBox: Box = { x: 0, y: 0, w: 0, h: 0 };
+  private cursorX = 0.5;
+  private cursorY = 0.5;
+  private padActive = false;
+  private activeWave: ThereminWave = "triangle";
 
   constructor(scene: Phaser.Scene) { super(scene, "theremin-xy", "Magic Pad"); }
 
   protected buildContent(): void {
     this.mountPlate("panel-magic");
-    this.zone = this.plateImg
+    this.zone = (this.plateImg
       ? this.scene.add.rectangle(0, 0, 10, 10, 0x2a1f3a, 0).setOrigin(0).setInteractive()
-      : this.scene.add.rectangle(0, 0, 10, 10, 0x2a1f3a, 0.9).setStrokeStyle(3, 0x8338ec).setOrigin(0).setInteractive();
+      : this.scene.add.rectangle(0, 0, 10, 10, 0x2a1f3a, 0.9).setStrokeStyle(3, 0x8338ec).setOrigin(0).setInteractive())
+      .setData("focusKind", "xy-pad")
+      .setData("focusName", "magic:xy-pad")
+      .setData("focusXyPad", this);
     this.dot = this.scene.add.circle(0, 0, 10, 0xffd166).setVisible(false);
     this.hint = this.scene.add.text(0, 0, "Drag your finger to play!", { fontFamily: FONT, fontSize: "10px", color: TEXT, align: "center" }).setOrigin(0.5);
     this.zone.on("pointerdown", (p: Phaser.Input.Pointer) => { this.dragging = true; this.emitPointer("down", p); });
@@ -166,10 +173,57 @@ export class MagicToolPanel extends BaseToolPanel {
 
   apply(model: ToolModel): void {
     const m = model.magic;
+    this.activeWave = m.wave;
     this.recordBtn.setText(m.recording ? "STOP" : "RECORD");
     this.recordBtn.setFill(m.recording ? 0xb03050 : 0x7a2540);
     this.hint.setText(m.status);
     this.waveBtns.forEach(({ wave, btn }) => btn.setLatched(wave === m.wave));
     this.pending = m.hasClip && !m.onHome;
+  }
+
+  override setVisible(value: boolean): this {
+    if (!value && this.padActive) {
+      this.padActive = false;
+      this.dot.setVisible(false);
+      EventBus.emit("tool-magic-pointer", "up", this.cursorX, this.cursorY);
+    }
+    if (!value && this.dragging) {
+      this.dragging = false;
+      this.dot.setVisible(false);
+      EventBus.emit("tool-magic-pointer", "up", 0, 0);
+    }
+    return super.setVisible(value);
+  }
+
+  setPadCursor(nx: number, ny: number, active: boolean): void {
+    this.cursorX = Phaser.Math.Clamp(nx, 0, 1);
+    this.cursorY = Phaser.Math.Clamp(ny, 0, 1);
+    this.dot.setVisible(active).setPosition(
+      this.zoneBox.x + this.cursorX * this.zoneBox.w,
+      this.zoneBox.y + this.cursorY * this.zoneBox.h,
+    );
+    if (active) {
+      const phase = this.padActive ? "move" : "down";
+      this.padActive = true;
+      EventBus.emit("tool-magic-pointer", phase, this.cursorX, this.cursorY);
+    } else if (this.padActive) {
+      this.padActive = false;
+      EventBus.emit("tool-magic-pointer", "up", this.cursorX, this.cursorY);
+    }
+  }
+
+  nudgePadCursor(dx: number, dy: number, active: boolean): void {
+    this.setPadCursor(this.cursorX + dx, this.cursorY + dy, active);
+  }
+
+  stepWave(delta: -1 | 1): void {
+    const idx = Math.max(0, WAVES.findIndex((w) => w.wave === this.activeWave));
+    const next = WAVES[(idx + delta + WAVES.length) % WAVES.length];
+    if (next) EventBus.emit("tool-magic-wave", next.wave);
+  }
+
+  selectWaveIndex(idx: number): void {
+    const entry = WAVES[idx];
+    if (entry) EventBus.emit("tool-magic-wave", entry.wave);
   }
 }

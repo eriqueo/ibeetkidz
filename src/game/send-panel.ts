@@ -35,7 +35,12 @@ export class SendSongPanel extends Phaser.GameObjects.Container {
     scene.add.existing(this);
     this.setDepth(60).setVisible(false);
     // Interactive backdrop swallows taps so the chrome underneath can't fire.
-    this.backdrop = scene.add.rectangle(0, 0, 10, 10, 0x000000, 0.62).setOrigin(0).setInteractive();
+    this.backdrop = scene.add
+      .rectangle(0, 0, 10, 10, 0x000000, 0.62)
+      .setOrigin(0)
+      .setInteractive()
+      .setData("focusBackdrop", true)
+      .setData("focusBack", () => EventBus.emit("track-send-close"));
     this.shadow = scene.add.rectangle(0, 0, 10, 10, PANEL_EDGE, 0.6).setOrigin(0);
     this.frame = scene.add.rectangle(0, 0, 10, 10, PANEL_BG, 1).setStrokeStyle(6, PANEL_EDGE).setOrigin(0);
     this.trim = scene.add.graphics();

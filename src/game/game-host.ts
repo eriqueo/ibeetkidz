@@ -15,12 +15,14 @@
 // intended trade — the textures are the thing we are keeping.
 
 import Phaser from "phaser";
+import { attachFocusNavigator, type FocusController, type FocusState } from "./input/focus-navigator.ts";
 import { startGame } from "./main.ts";
 import { SceneSwitch, type SceneClass, type SceneSwapper } from "./scene-switch.ts";
 
 let game: Phaser.Game | null = null;
 let host: HTMLElement | null = null;
 let hub: SceneSwitch | null = null;
+let focus: FocusController | null = null;
 
 /**
  * Boot the shared game into `parent`, once. Idempotent: later calls with the
@@ -48,9 +50,22 @@ export function ensureGame(parent: HTMLElement): Phaser.Game {
   };
   hub = new SceneSwitch(swapper);
   const ready = hub;
+  focus = attachFocusNavigator(created);
   // Phaser boots asynchronously; until READY the SceneManager only queues.
   created.events.once(Phaser.Core.Events.READY, () => ready.markReady());
   return game;
+}
+
+export function getFocusState(): FocusState {
+  return focus?.getState() ?? {
+    active: false,
+    grabbed: false,
+    sceneKey: null,
+    targetName: null,
+    rect: null,
+    candidateCount: 0,
+    trappedByBackdrop: false,
+  };
 }
 
 /** Make `scene` the one running in the shared game. Safe before boot. */
@@ -77,6 +92,8 @@ export function refreshScale(): void {
 /** Test/teardown hatch. Nothing in the app calls this — the game is meant to
  *  outlive every view — but leaving no way back makes the module untestable. */
 export function destroyGame(): void {
+  focus?.destroy();
+  focus = null;
   game?.destroy(true);
   game = null;
   host = null;

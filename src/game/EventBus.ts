@@ -212,6 +212,8 @@ export interface EventMap {
   "tool-magic-record": [];
   // Magic Pad: send the captured performance to the car.
   "tool-magic-send": [];
+  // Universal keyboard (`P`) / gamepad (`Start`) transport toggle.
+  "transport-toggle": [];
 }
 
 // Phaser's EventEmitter is untyped; we wrap it so call sites get autocomplete

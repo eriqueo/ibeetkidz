@@ -336,6 +336,15 @@ figures below are the previous measurement.
 | `dist/` | 102 | 36,535,863 | — |
 | `dist-gh/` | 102 | 36,535,983 | `index.html`: `912ec52e…` / `index-COySb4aU.js`: `b17ba71e…` |
 
+- **Universal Keyboard & Gamepad Play (atop `5bfb486`):**
+  - Added auto-switching keyboard + Web Gamepad API navigation and playback across `BootGate`, `StorageNotice`, all scenes (`MapScene`, `WorkshopScene`, `YardScene`, `TrackV3Scene`, `TrackScene`), modals (`Paint Box`, `Car Picker`, `Chalkboard`, `car-chooser`, `SendSongPanel`), and all tool panels (`src/game/input/{spatial-focus,gamepad-poller,focus-navigator}.ts`, `"transport-toggle"` in `EventBus.ts`). Focus stays hidden for mouse/touch (`pointerdown` or `pointermove > 12 px` deactivates immediately) and renders a high-contrast golden-brass focus ring (or orange-amber grab indicator with side pips on `Melody` knobs/fader and `Track` speed slider) when driven by keyboard or controller.
+  - Local + `hwc-work` (`PW_PORT=5298`): `typecheck` `0` errors, `lint` `0` warnings, `vitest` `58` files / `816` tests passed (adding `tests/unit/{spatial-focus,gamepad-poller}.test.ts` `9/9`), `npm run build` (`check:notices`, `tsc`, `vite build`, `build:gh`, `check:no-editor`, `check:pwa`, `104` precache entries), `91 passed, 1 skipped` full E2E before final `isRectLike` `contentHitRect` tightening followed by `7 passed` (`universal-input.spec.ts` + `forgiving-controls.spec.ts`) and visual inspection of `input-focus-{workshop,pads,melody-grab}.png` (`0` errors).
+
+| Universal Input artifact | Files | Bytes | Checksum (SHA-256) |
+|---|---:|---:|---|
+| `dist/` | 102 | 36,553,237 | — |
+| `dist-gh/` | 102 | 36,553,357 | `index.html`: `d3817e32…` / `index-DacudYG9.js`: `007ae75c…` |
+
 The image checker regenerates into a temporary directory and compares JSON and
 decoded PNG pixels. Regeneration uses the pinned Python requirements:
 

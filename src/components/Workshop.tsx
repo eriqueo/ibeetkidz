@@ -261,6 +261,7 @@ export const Workshop: FC = () => {
     sceneRef.current = scene as WorkshopScene;
     sceneRef.current.setModel(modelRef.current);
     sceneRef.current.setToolModel(toolModelRef.current);
+    sceneRef.current.setCanDismiss(() => voicePhase.current === "idle" && keysPhase.current === "idle");
   }, []);
 
   useEffect(() => { sceneRef.current?.setModel(model); }, [model]);
@@ -277,15 +278,6 @@ export const Workshop: FC = () => {
     keysPhase.current = "idle";
     if (hasAbandonedTake) sound.cancelRecording();
   }, [sound]);
-
-  useEffect(() => {
-    const dismiss = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape" || event.repeat || event.defaultPrevented) return;
-      if (voicePhase.current === "idle" && keysPhase.current === "idle") sceneRef.current?.dismissPanel();
-    };
-    window.addEventListener("keydown", dismiss);
-    return () => window.removeEventListener("keydown", dismiss);
-  }, []);
 
   // Open/close the Phaser tool panel; release the theremin whenever a tool closes.
   useEffect(() => {
@@ -369,6 +361,10 @@ export const Workshop: FC = () => {
       );
     };
     const onStop = (): void => engine.stop();
+    const onTogglePlay = (): void => {
+      if (engine.isPlaying) onStop();
+      else onPlay();
+    };
     const onTempo = (delta: number): void => {
       const bpm = Math.max(40, Math.min(220, projectRef.current.tempoBpm + delta));
       dispatch({ type: "setTempo", bpm });
@@ -769,7 +765,7 @@ export const Workshop: FC = () => {
       ["workshop-cell-toggled", onCell], ["workshop-instrument-added", onInstrument],
       ["workshop-car-color-picked", onCarColor],
       ["workshop-layer-selected", onSelect],
-      ["transport-play", onPlay], ["transport-stop", onStop], ["tempo-changed", onTempo],
+      ["transport-play", onPlay], ["transport-stop", onStop], ["transport-toggle", onTogglePlay], ["tempo-changed", onTempo],
       ["workshop-loop-car", onLoopCar],
       ["tool-closed", onToolClosed],
       ["workshop-open-tool", onOpenTool],

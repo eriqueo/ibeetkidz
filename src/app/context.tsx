@@ -36,6 +36,8 @@ import type { SoundPort } from "../ports/sound-port.ts";
 import { createStore, type Store } from "../state/store.ts";
 import { EventBus } from "../game/EventBus.ts";
 import type { EventMap } from "../game/EventBus.ts";
+import { getFocusState } from "../game/game-host.ts";
+import type { FocusState } from "../game/input/focus-navigator.ts";
 import { melodyVoices } from "../game/instrument-station.ts";
 import type Phaser from "phaser";
 import { attachPerfProbe } from "./perf-probe.ts";
@@ -177,6 +179,8 @@ interface TestBridge {
   // bus, as WAV bytes. The only probe that can hear a note being cut short;
   // every counter above reads "healthy" while that happens.
   renderSongWav: () => Promise<number[]>;
+  // Dev/E2E snapshot of keyboard/gamepad focus state (ring coordinates & target).
+  focusState: () => FocusState;
 }
 declare global {
   interface Window {
@@ -216,6 +220,7 @@ if (import.meta.env.DEV && typeof window !== "undefined") {
     bufferPeak: (bufferId) => toneSound.getBufferPeak(bufferId),
     renderSongWav: async () =>
       [...new Uint8Array(await (await engine.renderSong(getProject())).arrayBuffer())],
+    focusState: () => getFocusState(),
   };
 }
 
@@ -643,7 +648,7 @@ const StorageNotice: FC = () => {
     <div id="storage-notice" role="alert">
       <p className="storage-notice-title">{copy.title}</p>
       <p className="storage-notice-body">{copy.body}</p>
-      <button type="button" onClick={() => {
+      <button type="button" autoFocus onClick={() => {
         if (storageTrouble?.kind === "blocked") blockedNoticeDismissed = true;
         emitStorageTrouble(null);
       }}>

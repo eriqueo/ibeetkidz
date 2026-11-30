@@ -59,7 +59,12 @@ export function openCarChooser(
     open = false;
     root.destroy(true);
   };
-  const backdrop = scene.add.rectangle(0, 0, W, H, 0x000000, 0.56).setOrigin(0).setInteractive();
+  const backdrop = scene.add
+    .rectangle(0, 0, W, H, 0x000000, 0.56)
+    .setOrigin(0)
+    .setInteractive()
+    .setData("focusBackdrop", true)
+    .setData("focusBack", close);
   // Armed: only a press that STARTED on the dim closes it.
   bindRelease(backdrop, close);
 

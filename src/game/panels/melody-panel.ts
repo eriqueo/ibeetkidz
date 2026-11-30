@@ -104,10 +104,41 @@ export class MelodyEditorPanel extends BaseToolPanel {
       this.cellDouble.push(rowDouble);
     }
 
-    this.knobWobble = this.makeKnob("knob-wobble", "wobble", (v) => EventBus.emit("tool-lane-wobble", v));
-    this.knobCrunch = this.makeKnob("knob-crunch", "crunch", (v) => EventBus.emit("tool-lane-crunch", v));
+    const adjustKey = (
+      key: "wobble" | "crunch" | "volume",
+      emit: (v: number) => void,
+      release?: (v: number) => void,
+    ) => ({
+      step: (delta: number): void => {
+        const next = Phaser.Math.Clamp(Math.round((this.values[key] + delta * 0.1) * 10) / 10, 0, 1);
+        if (Math.abs(next - this.values[key]) < 0.001) return;
+        this.values[key] = next;
+        emit(next);
+        release?.(next);
+      },
+    });
+    this.knobWobble = this.makeKnob("knob-wobble", "wobble", (v) => EventBus.emit("tool-lane-wobble", v))
+      .setData("focusName", "melody:knob-wobble")
+      .setData("focusAdjust", adjustKey("wobble", (v) => {
+        EventBus.emit("tool-lane-wobble", v);
+        this.knobWobble.setRotation((v - 0.5) * 4.2);
+      }));
+    this.knobCrunch = this.makeKnob("knob-crunch", "crunch", (v) => EventBus.emit("tool-lane-crunch", v))
+      .setData("focusName", "melody:knob-crunch")
+      .setData("focusAdjust", adjustKey("crunch", (v) => {
+        EventBus.emit("tool-lane-crunch", v);
+        this.knobCrunch.setRotation((v - 0.5) * 4.2);
+      }));
     this.levelFill = this.scene.add.rectangle(0, 0, 2, 2, 0xffd166, 1).setOrigin(0.5, 1);
-    this.fader = this.scene.add.image(0, 0, UI_ATLAS_KEY, UI_SPRITES["fader-handle"]!.base).setInteractive({ useHandCursor: true });
+    this.fader = this.scene.add
+      .image(0, 0, UI_ATLAS_KEY, UI_SPRITES["fader-handle"]!.base)
+      .setInteractive({ useHandCursor: true })
+      .setData("focusName", "melody:fader")
+      .setData("focusAdjust", adjustKey(
+        "volume",
+        (v) => { EventBus.emit("tool-lane-volume", v); this.placeFader(); },
+        (v) => EventBus.emit("tool-lane-volume-done", v),
+      ));
     this.bindVerticalDrag(
       this.fader,
       "volume",
@@ -117,7 +148,10 @@ export class MelodyEditorPanel extends BaseToolPanel {
       },
       (v) => EventBus.emit("tool-lane-volume-done", v),
     );
-    this.toggle = this.scene.add.image(0, 0, UI_ATLAS_KEY, UI_SPRITES["toggle-double"]!.base).setInteractive({ useHandCursor: true });
+    this.toggle = this.scene.add
+      .image(0, 0, UI_ATLAS_KEY, UI_SPRITES["toggle-double"]!.base)
+      .setInteractive({ useHandCursor: true })
+      .setData("focusName", "melody:toggle-double");
     this.toggle.on("pointerdown", () => {
       this.setDoubleMode(!this.doubleMode);
       this.kickToggle();
