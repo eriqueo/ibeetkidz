@@ -49,6 +49,7 @@ export class MelodyEditorPanel extends BaseToolPanel {
   private toggleRest = { x: 0, y: 0, scale: 1 };
   private values = { wobble: 0, crunch: 0, volume: 1 };
   private draggingKnob: string | null = null;
+  private cancelKnobDrag: (() => void) | null = null;
   private doubleMode = false;
   private faderTrack = { y0: 0, y1: 0, x: 0 };
 
@@ -171,8 +172,14 @@ export class MelodyEditorPanel extends BaseToolPanel {
   }
 
   override setVisible(value: boolean): this {
+    if (!value) this.cancelKnobDrag?.();
     if (value && this.doubleMode) this.setDoubleMode(false);
     return super.setVisible(value);
+  }
+
+  override destroy(fromScene?: boolean): void {
+    this.cancelKnobDrag?.();
+    super.destroy(fromScene);
   }
 
   private kickToggle(): void {
@@ -220,9 +227,11 @@ export class MelodyEditorPanel extends BaseToolPanel {
     onRelease?: (v: number) => void,
   ): void {
     img.on("pointerdown", (p: Phaser.Input.Pointer) => {
+      this.cancelKnobDrag?.();
       const startY = (p.positionToCamera(this.scene.cameras.main) as Phaser.Math.Vector2).y;
       const startV = this.values[key];
       this.draggingKnob = key;
+      let done = false;
       const move = (mp: Phaser.Input.Pointer): void => {
         const worldY = (mp.positionToCamera(this.scene.cameras.main) as Phaser.Math.Vector2).y;
         const v = Math.min(1, Math.max(0, startV + (startY - worldY) / 140));
@@ -231,14 +240,24 @@ export class MelodyEditorPanel extends BaseToolPanel {
           onChange(v);
         }
       };
-      const up = (): void => {
+      const finish = (commit: boolean): void => {
+        if (done) return;
+        done = true;
         this.draggingKnob = null;
-        this.scene.input.off("pointermove", move);
-        this.scene.input.off("pointerup", up);
-        onRelease?.(this.values[key]);
+        if (this.cancelKnobDrag === cancel) this.cancelKnobDrag = null;
+        this.scene?.input?.off("pointermove", move);
+        this.scene?.input?.off("pointerup", onPointerUp);
+        this.scene?.input?.off("pointerupoutside", onPointerUp);
+        this.scene?.input?.off("gameout", cancel);
+        if (commit) onRelease?.(this.values[key]);
       };
+      const onPointerUp = (): void => finish(true);
+      const cancel = (): void => finish(false);
+      this.cancelKnobDrag = cancel;
       this.scene.input.on("pointermove", move);
-      this.scene.input.on("pointerup", up);
+      this.scene.input.on("pointerup", onPointerUp);
+      this.scene.input.on("pointerupoutside", onPointerUp);
+      this.scene.input.on("gameout", cancel);
     });
   }
 

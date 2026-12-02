@@ -11,5 +11,13 @@ import type { Command } from "./types.ts";
 export function commandHistoryPolicy(
   cmd: Command,
 ): "content" | "navigation" {
-  return cmd.type === "setActiveView" ? "navigation" : "content";
+  switch (cmd.type) {
+    case "setActiveView":
+    case "setActivePart":
+    case "selectCar":
+    case "setActiveMachine":
+      return "navigation";
+    default:
+      return "content";
+  }
 }

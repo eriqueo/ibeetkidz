@@ -63,11 +63,19 @@ describe("reduce", () => {
     expect(s.clips["c1"]).toBeDefined();
   });
 
-  it("appends effects non-destructively", () => {
+  it("appends effects non-destructively up to MAX_CLIP_EFFECTS", () => {
     let s = reduce(emptyProject("p"), { type: "addClip", clip: clip("c1") });
     s = reduce(s, { type: "applyEffect", clipId: "c1", effect: { id: "reverse", amount: 1 } });
     s = reduce(s, { type: "applyEffect", clipId: "c1", effect: { id: "echo", amount: 0.5 } });
     expect(s.clips["c1"]?.effects.map((e) => e.id)).toEqual(["reverse", "echo"]);
+    s = reduce(s, { type: "applyEffect", clipId: "c1", effect: { id: "robot", amount: 0.7 } });
+    expect(s.clips["c1"]?.effects.map((e) => e.id)).toEqual(["echo", "robot"]);
+  });
+
+  it("refuses addLayer with a duplicate layer id on the active car", () => {
+    let s = reduce(emptyProject("p"), { type: "addClip", clip: clip("c1") });
+    s = reduce(s, { type: "addLayer", layer: layer("l1", "c1") });
+    expect(reduce(s, { type: "addLayer", layer: layer("l1", "c1") })).toBe(s);
   });
 
   it("toggleEffect switches an effect on, and the same press switches it off", () => {
@@ -413,6 +421,27 @@ describe("history", () => {
     expect(h.present.clips["c1"]).toBeUndefined();
     expect(h.present.activeView).toBe("yard");
     expect(h.future.every((project) => project.activeView === "yard")).toBe(true);
+  });
+
+  it("treats setActivePart, selectCar, and setActiveMachine as navigation without polluting undo", () => {
+    let h = initHistory(emptyProject("p"));
+    h = dispatch(h, { type: "addCar", id: "car-2" });
+    const car1 = h.present.parts[0]!.id;
+    h = dispatch(h, { type: "addClip", clip: clip("c1") });
+    const contentDepth = h.past.length;
+
+    h = dispatch(h, { type: "setActivePart", partId: car1 });
+    h = dispatch(h, { type: "selectCar", partId: "car-2" });
+    h = dispatch(h, { type: "setActiveMachine", machineId: "sound-pads" });
+
+    expect(h.past).toHaveLength(contentDepth);
+    expect(h.present.activePartId).toBe("car-2");
+    expect(h.present.activeMachineId).toBe("sound-pads");
+    h = undo(h);
+    expect(h.present.clips["c1"]).toBeUndefined();
+    expect(h.present.activePartId).toBe("car-2");
+    expect(h.present.activeMachineId).toBe("sound-pads");
+    expect(dispatch(h, { type: "setActivePart", partId: "missing" })).toBe(h);
   });
 });
 
@@ -1382,6 +1411,30 @@ describe("save format: version, parse, refuse (S5)", () => {
       );
       expect(error.code).toBe("unreadable");
       expect(error.path).toBe("parts");
+    });
+
+    it("tolerates string steps/notes on v0 saves instead of throwing TypeError", () => {
+      const legacy = expectOk(
+        parseSave(JSON.stringify({
+          id: "legacy-str",
+          parts: [{ layers: [{ kind: "drum", steps: "0123456789abcdef" }, { kind: "melody", notes: "0123456789abcdef" }] }],
+        })),
+      );
+      expect(legacy.parts[0]!.layers[0]!.steps).toHaveLength(STEP_COUNT);
+      expect(legacy.parts[0]!.layers[1]!.notes).toHaveLength(STEP_COUNT);
+    });
+
+    it("rejects out-of-range tempo/swing/loopBeats and non-array steps on v1 saves", () => {
+      const base = richProject();
+      expect(expectFail(parseSave(JSON.stringify({ ...base, tempoBpm: 999 }))).code).toBe("unreadable");
+      expect(expectFail(parseSave(JSON.stringify({ ...base, swing: 2 }))).code).toBe("unreadable");
+      const badLoop = { ...base, clips: { ...base.clips, d1: { ...base.clips["d1"]!, loopBeats: 999 } } };
+      expect(expectOk(parseSave(JSON.stringify(badLoop))).clips["d1"]).toBeUndefined();
+      const badSteps = {
+        ...base,
+        parts: [{ ...base.parts[0]!, layers: [{ ...base.parts[0]!.layers[0]!, steps: "0123456789abcdef" }] }],
+      };
+      expect(expectFail(parseSave(JSON.stringify(badSteps))).code).toBe("unreadable");
     });
   });
 });

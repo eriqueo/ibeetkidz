@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getWorkletGlobalScope } from "tone/build/esm/core/worklet/WorkletGlobalScope.js";
+import { bakeKey } from "../../src/adapters/audio-buffer-ops.ts";
 import type { Clip } from "../../src/core/types.ts";
 import type { PlaybackPlan } from "../../src/core/playback-plan.ts";
 import type { StepOptions } from "../../src/ports/sound-port.ts";
@@ -251,6 +252,23 @@ describe("loopCacheKey", () => {
     expect(normalizeBpm(0)).toBe(120);
     expect(normalizeBpm(Number.NaN)).toBe(120);
     expect(loopCacheKey(snappedClip(), 0)).toBe(loopCacheKey(snappedClip(), 120));
+  });
+
+  it("distinguishes crazy amounts that agree to three decimal places in bakeKey", () => {
+    const a: Clip = { ...snappedClip(), effects: [{ id: "crazy", amount: 0.1231 }] };
+    const b: Clip = { ...snappedClip(), effects: [{ id: "crazy", amount: 0.1234 }] };
+    expect(bakeKey(a)).not.toBe(bakeKey(b));
+  });
+});
+
+describe("ToneSoundPort setTempo", () => {
+  it("writes normalized BPM onto liveTransport when handed NaN or non-positive tempo", async () => {
+    const port = new ToneSoundPort();
+    await port.resume();
+    port.setTempo(Number.NaN);
+    expect(h.transport.bpm.value).toBe(120);
+    port.setTempo(-20);
+    expect(h.transport.bpm.value).toBe(120);
   });
 });
 

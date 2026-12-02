@@ -69,6 +69,8 @@ export interface SoundPort {
   startPerformanceRecording(): Promise<void>;
   stopPerformanceRecording(): Promise<BufferId>;
   cancelPerformanceRecording(): void;
+  /** Release an unattached recording (e.g. cancelled before dispatch) from memory. */
+  discardRecording?(bufferId: BufferId): void;
 
   /** Bake an effect chain onto a source buffer, returning a new baked BufferId
    *  (render-once model). */

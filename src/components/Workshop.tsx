@@ -34,6 +34,8 @@ type RecPhase = "idle" | "opening" | "recording" | "stopping";
 
 let carSeq = 0;
 const newCarId = (): string => `car-${Date.now().toString(36)}-${carSeq++}`;
+let entitySeq = 0;
+const uniqueId = (prefix: string): string => `${prefix}-${Date.now()}-${++entitySeq}`;
 
 /** How many lanes a car holds — one number now, derived twice over from
  *  `MAX_LAYERS`. The reducer REFUSES past it, so this is no longer a guard that
@@ -343,8 +345,8 @@ export const Workshop: FC = () => {
     const onInstrument = (kind: LaneKind, assetId: string): void => {
       const catalog = getBuiltin(assetId);
       if (!catalog) return;
-      const clipId = `workshop-${assetId}-${Date.now()}`;
-      const layerId = `layer-${assetId}-${Date.now()}`;
+      const clipId = uniqueId(`workshop-${assetId}`);
+      const layerId = uniqueId(`layer-${assetId}`);
       if (!projectRef.current.clips[clipId]) {
         dispatch({ type: "addClip", clip: { id: clipId, source: { kind: "builtin", assetId }, effects: [], color: catalog.color, label: catalog.label } });
       }
@@ -439,9 +441,8 @@ export const Workshop: FC = () => {
       // is `pluck`, so passing the synth through (as this used to) threw away
       // which of the three the kid tapped.
       const instrument = stationVoice(station) ?? "soft";
-      const ts = Date.now();
-      const clipId = `clip-melody-${station}-${ts}`;
-      const layerId = `layer-melody-${station}-${ts}`;
+      const clipId = uniqueId(`clip-melody-${station}`);
+      const layerId = uniqueId(`layer-melody-${station}`);
       // Named after the CHARACTER, not the synth: a violin lane titled "Pluck"
       // names the voice the kid never picked.
       const label = stationLabel(station) ?? "Melody";
@@ -564,7 +565,7 @@ export const Workshop: FC = () => {
       () => setVoiceStatus("Recording… let go to stop!"),
       () => setVoiceStatus("No mic? No problem — try the Sound Pads!"),
       (bufferId) => {
-        const clip: Clip = { id: `clip-voice-${Date.now()}`, source: { kind: "recording", bufferId }, effects: [], color: "#ff5d8f", label: nextRecordingLabel(getProject(), "My Voice") };
+        const clip: Clip = { id: uniqueId("clip-voice"), source: { kind: "recording", bufferId }, effects: [], color: "#ff5d8f", label: nextRecordingLabel(getProject(), "My Voice") };
         dispatch({ type: "addClip", clip });
         setVoiceClipId(clip.id);
         sound.play(clip);
@@ -630,7 +631,7 @@ export const Workshop: FC = () => {
       () => setKeysStatus("Singing… let go to stop! (try one long 'aaah')"),
       () => setKeysStatus("No mic? Try the Magic Pad!"),
       (bufferId) => {
-        const clip: Clip = { id: `clip-keys-${Date.now()}`, source: { kind: "recording", bufferId }, effects: [], color: "#ffd166", label: nextRecordingLabel(getProject(), "Voice Keys") };
+        const clip: Clip = { id: uniqueId("clip-keys"), source: { kind: "recording", bufferId }, effects: [], color: "#ffd166", label: nextRecordingLabel(getProject(), "Voice Keys") };
         dispatch({ type: "addClip", clip });
         setKeysClipId(clip.id);
         sound.previewNote("C4", voiceInstrumentId(bufferId));
@@ -745,13 +746,17 @@ export const Workshop: FC = () => {
       sound.thereminOff();
       try {
         const bufferId = await sound.stopPerformanceRecording();
-        const clip: Clip = { id: `clip-magic-${Date.now()}`, source: { kind: "recording", bufferId }, effects: [], color: "#8338ec", label: nextRecordingLabel(getProject(), "Magic Pad") };
+        if (generation !== magicGeneration.current) {
+          sound.discardRecording?.(bufferId);
+          return;
+        }
+        const clip: Clip = { id: uniqueId("clip-magic"), source: { kind: "recording", bufferId }, effects: [], color: "#8338ec", label: nextRecordingLabel(getProject(), "Magic Pad") };
         dispatch({ type: "addClip", clip });
         setMagicClipId(clip.id);
         sound.play(clip);
         setMagicStatus("Nice! Send it to the car, or play more.");
       } catch {
-        setMagicStatus("Nothing captured — try again!");
+        if (generation === magicGeneration.current) setMagicStatus("Nothing captured — try again!");
       } finally {
         if (generation === magicGeneration.current) magicPhase.current = "idle";
       }

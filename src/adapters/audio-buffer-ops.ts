@@ -2,7 +2,7 @@
 // helpers extracted from `tone-sound-port.ts` (zero Tone.js imports).
 import { createRng } from "../core/rng.ts";
 import { getBuiltin, type DrumKind } from "../core/sound-catalog.ts";
-import type { Clip, EffectDescriptor } from "../core/types.ts";
+import { MAX_LOOP_BEATS, type Clip, type EffectDescriptor } from "../core/types.ts";
 
 /** 20ms — long enough that a frame's RMS is a stable level reading, short enough
  *  that a syllable lands inside a handful of frames. */
@@ -174,8 +174,9 @@ export function loopToBeats(
   beats: number,
   bpm: number,
 ): AudioBuffer {
+  const safeBeats = Math.min(MAX_LOOP_BEATS, Math.max(1, Math.round(beats)));
   const sr = src.sampleRate;
-  const targetLen = Math.max(1, Math.round((beats * (60 / bpm)) * sr));
+  const targetLen = Math.max(1, Math.round((safeBeats * (60 / bpm)) * sr));
   const out = ctx.createBuffer(src.numberOfChannels, targetLen, sr);
   for (let ch = 0; ch < src.numberOfChannels; ch++) {
     const inData = src.getChannelData(ch);
@@ -216,8 +217,18 @@ export function bakeKey(clip: Clip): string {
       : clip.source.kind === "recording"
         ? `r:${clip.source.bufferId}`
         : `s:${clip.source.note}`;
-  const fx = clip.effects.map((e) => `${e.id}@${e.amount.toFixed(3)}`).join(",");
+  const fx = clip.effects
+    .map((e) =>
+      e.id === "crazy"
+        ? `${e.id}@${Math.max(1, Math.floor(e.amount * 1_000_000))}`
+        : `${e.id}@${e.amount.toFixed(3)}`,
+    )
+    .join(",");
   return `${srcKey}|${fx}`;
+}
+
+export function isDerivedKeyForBuffer(key: string, bufferId: string): boolean {
+  return key.startsWith(`r:${bufferId}|`);
 }
 
 /** Cache key for the beat-snapped copy of `clip` at `bpm`. */

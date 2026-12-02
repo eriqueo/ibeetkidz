@@ -342,6 +342,8 @@ export type Command =
 
 /** The most effects one recording wears at once (see `toggleEffect`). */
 export const MAX_CLIP_EFFECTS = 2;
+/** Maximum beat-snapped loop length on a clip. */
+export const MAX_LOOP_BEATS = 64;
 
 export const MIN_BPM = 40;
 export const MAX_BPM = 220;

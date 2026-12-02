@@ -1826,10 +1826,11 @@ export class ToneSoundPort implements SoundPort {
   setTempo(bpm: number): void {
     // The engine is the single writer of tempo; record it before handing it to
     // the transport so beat-snapping never has to read the signal back.
-    this.tempoBpm = normalizeBpm(bpm);
+    const safeBpm = normalizeBpm(bpm);
+    this.tempoBpm = safeBpm;
     // An active terrain scales the LIVE transport but never `tempoBpm`, so the
     // bake cache stays keyed on the base tempo and cannot grow per terrain.
-    this.liveTransport.bpm.value = bpm * this.tempoScale;
+    this.liveTransport.bpm.value = safeBpm * this.tempoScale;
   }
 
   /** The last stage before the speakers. Every lane is levelled on its own, but

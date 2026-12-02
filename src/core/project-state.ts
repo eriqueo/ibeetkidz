@@ -21,6 +21,7 @@ import {
   MAX_CARS,
   MAX_CLIP_EFFECTS,
   MAX_LAYERS,
+  MAX_LOOP_BEATS,
   MAX_PATTERNS,
   MIN_BPM,
   SCHEMA_VERSION,
@@ -331,7 +332,7 @@ export function makeLayer(partial: LayerInit): Layer {
 function normalizeSteps(
   steps?: readonly (StepNote | boolean | null)[],
 ): (StepNote | null)[] {
-  if (!steps || steps.length !== STEP_COUNT)
+  if (!Array.isArray(steps) || steps.length !== STEP_COUNT)
     return new Array<StepNote | null>(STEP_COUNT).fill(null);
   return steps.map((cell, i) => coerceNote(cell, i));
 }
@@ -344,7 +345,7 @@ function normalizeNotes(
 ): StepNote[][] {
   const empty = (): StepNote[][] =>
     Array.from({ length: STEP_COUNT }, () => []);
-  if (!notes || notes.length !== STEP_COUNT) return empty();
+  if (!Array.isArray(notes) || notes.length !== STEP_COUNT) return empty();
   return notes.map((step, i) => {
     const cells = Array.isArray(step) ? step : step == null ? [] : [step];
     const byRow = new Map<number, StepNote>();
@@ -519,7 +520,11 @@ export function reduce(state: Project, cmd: Command): Project {
     case "applyEffect": {
       const clip = state.clips[cmd.clipId];
       if (!clip) return state;
-      const updated: Clip = { ...clip, effects: [...clip.effects, cmd.effect] };
+      const effects = [
+        ...clip.effects.filter((e) => e.id !== cmd.effect.id),
+        cmd.effect,
+      ].slice(-MAX_CLIP_EFFECTS);
+      const updated: Clip = { ...clip, effects };
       return { ...state, clips: { ...state.clips, [clip.id]: updated } };
     }
 
@@ -557,7 +562,7 @@ export function reduce(state: Project, cmd: Command): Project {
         const { loopBeats: _drop, ...bare } = clip;
         return { ...state, clips: { ...state.clips, [clip.id]: bare } };
       }
-      const beats = Math.max(1, Math.round(cmd.loopBeats)); // forgiving: min 1 beat
+      const beats = clamp(Math.round(cmd.loopBeats), 1, MAX_LOOP_BEATS); // forgiving: min 1 beat
       if (clip.loopBeats === beats) return state;
       return { ...state, clips: { ...state.clips, [clip.id]: { ...clip, loopBeats: beats } } };
     }
@@ -571,7 +576,8 @@ export function reduce(state: Project, cmd: Command): Project {
       // eleventh — the same reason `undoable.ts` classifies in core rather than
       // at each ✕. Refusing returns the SAME state object, which the dispatch
       // funnel already reads as "nothing happened".
-      if (activeLayers(state).length >= MAX_LAYERS) return state;
+      const existing = activeLayers(state);
+      if (existing.length >= MAX_LAYERS || existing.some((l) => l.id === layer.id)) return state;
       return editActivePart(state, (layers) => [...layers, layer]);
     }
 
@@ -770,10 +776,18 @@ export function reduce(state: Project, cmd: Command): Project {
       return { ...state, swing: clamp(cmd.swing, 0, 1) };
 
     case "setActiveMachine":
-      return { ...state, activeMachineId: cmd.machineId };
+      return state.activeMachineId === cmd.machineId
+        ? state
+        : { ...state, activeMachineId: cmd.machineId };
     case "setActiveView":
       return { ...state, activeView: cmd.view };
     case "setActivePart":
+      if (
+        state.activePartId === cmd.partId ||
+        !state.parts.some((p) => p.id === cmd.partId)
+      ) {
+        return state;
+      }
       return { ...state, activePartId: cmd.partId };
 
     // ── Train assembly (the Yard) ────────────────────────────────────────────

@@ -34,7 +34,13 @@
 import { z } from "zod";
 import {
   CAR_TYPES,
+  MAX_BPM,
+  MAX_CLIP_EFFECTS,
+  MAX_LOOP_BEATS,
+  MAX_PATTERNS,
+  MIN_BPM,
   SCHEMA_VERSION,
+  STEP_COUNT,
   type Clip,
   type Layer,
   type Project,
@@ -179,7 +185,7 @@ const EffectIdSchema = z.enum([
 ]);
 
 const EffectDescriptorSchema = z
-  .object({ id: EffectIdSchema, amount: z.number() })
+  .object({ id: EffectIdSchema, amount: z.number().finite() })
   .transform(compact);
 
 const ClipSourceSchema = z.discriminatedUnion("kind", [
@@ -192,10 +198,12 @@ const ClipSchema = z
   .object({
     id: z.string(),
     source: ClipSourceSchema,
-    effects: z.array(EffectDescriptorSchema),
+    effects: z
+      .array(EffectDescriptorSchema)
+      .transform((effects) => effects.slice(-MAX_CLIP_EFFECTS)),
     color: z.string(),
     label: z.string(),
-    loopBeats: z.number().optional(),
+    loopBeats: z.number().finite().int().min(1).max(MAX_LOOP_BEATS).optional(),
   })
   .transform(compact);
 
@@ -216,21 +224,35 @@ const ClipsSchema = z.record(z.string(), z.unknown()).transform((rec) => {
   return out;
 });
 
-const PitchPinSchema = z.object({ t: z.number(), row: z.number() }).transform(compact);
+const PitchPinSchema = z
+  .object({ t: z.number().finite(), row: z.number().finite() })
+  .transform(compact);
 
 const StepNoteSchema = z
   .object({
-    row: z.number(),
-    length: z.number(),
+    row: z.number().finite(),
+    length: z.number().finite().min(1).max(STEP_COUNT),
     roll: z.union([z.literal(2), z.literal(4)]).optional(),
     pins: z.array(PitchPinSchema).optional(),
   })
   .transform(compact);
 
+const stepsArraySchema = z
+  .array(StepNoteSchema.nullable())
+  .refine((a) => a.length === 0 || a.length === STEP_COUNT, {
+    message: `expected 0 or ${STEP_COUNT} steps`,
+  });
+
+const notesArraySchema = z
+  .array(z.array(StepNoteSchema))
+  .refine((a) => a.length === 0 || a.length === STEP_COUNT, {
+    message: `expected 0 or ${STEP_COUNT} note steps`,
+  });
+
 const LayerPatternSchema = z
   .object({
-    steps: z.array(StepNoteSchema.nullable()),
-    notes: z.array(z.array(StepNoteSchema)),
+    steps: stepsArraySchema,
+    notes: notesArraySchema,
   })
   .transform(compact);
 
@@ -248,11 +270,11 @@ const LayerV1Schema = z
   .object({
     id: z.string(),
     clipId: z.string(),
-    volume: z.number(),
+    volume: z.number().finite().min(0).max(1),
     muted: z.boolean(),
     kind: z.enum(["drum", "melody"]),
-    steps: z.array(StepNoteSchema.nullable()),
-    notes: z.array(z.array(StepNoteSchema)),
+    steps: stepsArraySchema,
+    notes: notesArraySchema,
     wave: WaveSchema,
     instrument: InstrumentIdSchema.optional(),
     // Which instrument character made the lane (see `Layer.station`). Free-form
@@ -261,13 +283,21 @@ const LayerV1Schema = z
     // nothing — the views fall back to deriving an icon, which is all they ever
     // did before this field existed.
     station: z.string().optional(),
-    echo: z.number(),
-    tone: z.number(),
-    swing: z.number().optional(),
-    wobble: z.number().optional(),
-    crunch: z.number().optional(),
-    variations: z.array(LayerPatternSchema).optional(),
-    patternIndex: z.number().optional(),
+    echo: z.number().finite().min(0).max(1),
+    tone: z.number().finite().min(0).max(1),
+    swing: z.number().finite().min(0).max(1).optional(),
+    wobble: z.number().finite().min(0).max(1).optional(),
+    crunch: z.number().finite().min(0).max(1).optional(),
+    variations: z.array(LayerPatternSchema).max(MAX_PATTERNS).optional(),
+    patternIndex: z.number().finite().int().nonnegative().max(MAX_PATTERNS).optional(),
+  })
+  .superRefine((layer, ctx) => {
+    if (layer.kind === "drum" && layer.steps.length !== STEP_COUNT) {
+      ctx.addIssue({ code: "custom", path: ["steps"], message: `drum lane needs ${STEP_COUNT} steps` });
+    }
+    if (layer.kind === "melody" && layer.notes.length !== STEP_COUNT) {
+      ctx.addIssue({ code: "custom", path: ["notes"], message: `melody lane needs ${STEP_COUNT} note columns` });
+    }
   })
   .transform(compact);
 
@@ -286,7 +316,7 @@ export const ProjectV1Schema = z
     schemaVersion: z.literal(SCHEMA_VERSION),
     id: z.string(),
     name: z.string(),
-    tempoBpm: z.number(),
+    tempoBpm: z.number().finite().min(MIN_BPM).max(MAX_BPM),
     clips: ClipsSchema,
     // At least one car. `activePart` reads `parts[0]!` unguarded and the
     // reducers refuse to delete the last car, so a save with zero cars is not a
@@ -296,7 +326,7 @@ export const ProjectV1Schema = z
     activePartId: z.string(),
     scaleId: ScaleIdSchema,
     keyId: KeyIdSchema,
-    swing: z.number(),
+    swing: z.number().finite().min(0).max(1),
     // Free-form by design: tool ids come and go (the v1 tool ids are gone) and a
     // stale one must not cost a kid their song. Coerced to the boot default.
     activeMachineId: z.string().catch("looper-stage"),
