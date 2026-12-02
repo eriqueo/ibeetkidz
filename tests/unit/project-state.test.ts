@@ -30,6 +30,7 @@ import {
   MAX_BPM,
   MAX_CARS,
   MAX_LAYERS,
+  MAX_LOOP_BEATS,
   MIN_BPM,
   SCHEMA_VERSION,
   STEP_COUNT,
@@ -1428,7 +1429,9 @@ describe("save format: version, parse, refuse (S5)", () => {
       const base = richProject();
       expect(expectFail(parseSave(JSON.stringify({ ...base, tempoBpm: 999 }))).code).toBe("unreadable");
       expect(expectFail(parseSave(JSON.stringify({ ...base, swing: 2 }))).code).toBe("unreadable");
-      const badLoop = { ...base, clips: { ...base.clips, d1: { ...base.clips["d1"]!, loopBeats: 999 } } };
+      const clampedLoop = { ...base, clips: { ...base.clips, d1: { ...base.clips["d1"]!, loopBeats: 999 } } };
+      expect(expectOk(parseSave(JSON.stringify(clampedLoop))).clips["d1"]?.loopBeats).toBe(MAX_LOOP_BEATS);
+      const badLoop = { ...base, clips: { ...base.clips, d1: { ...base.clips["d1"]!, loopBeats: 0 } } };
       expect(expectOk(parseSave(JSON.stringify(badLoop))).clips["d1"]).toBeUndefined();
       const badSteps = {
         ...base,
@@ -1554,5 +1557,28 @@ describe("nextRecordingLabel", () => {
   it("treats the prefix as a literal, not a pattern", () => {
     // A regex metacharacter in the prefix must not match anything it shouldn't.
     expect(nextRecordingLabel(named("Ax 4"), "A.")).toBe("A. 1");
+  });
+});
+
+describe("legacy save compatibility", () => {
+  it("clamps saved clip loopBeats > 64 instead of dropping the clip", () => {
+    const legacy = {
+      ...emptyProject("legacy-loop"),
+      clips: {
+        longTake: {
+          id: "longTake",
+          source: { kind: "recording", bufferId: "buf-long" },
+          effects: [{ id: "robot", amount: 0.6 }],
+          color: "#ff5d8f",
+          label: "Long Take",
+          loopBeats: 65,
+        },
+      },
+    };
+    const parsed = parseSave(JSON.stringify(legacy));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.value.clips["longTake"]?.loopBeats).toBe(64);
+    expect(parsed.value.clips["longTake"]?.effects).toEqual([{ id: "robot", amount: 0.6 }]);
   });
 });

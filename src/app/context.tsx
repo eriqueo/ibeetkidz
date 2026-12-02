@@ -499,12 +499,13 @@ async function runPersistPass(): Promise<void> {
     step = "save-project";
     await storage.saveProject(project, snapshot);
     recordStorageResult(step);
-    const retained = reachableBlobIds(snapshot, [project]);
+    const liveSnapshot = store.getSnapshot();
+    const liveRetained = reachableBlobIds(liveSnapshot, [liveSnapshot.present]);
     for (const id of persistedBlobIds) {
-      if (!retained.has(id)) persistedBlobIds.delete(id);
+      if (!liveRetained.has(id)) persistedBlobIds.delete(id);
     }
-    sound.pruneRecordings?.(retained);
-    if (store.getSnapshot() === snapshot) hasUnsavedChanges = false;
+    sound.pruneRecordings?.(liveRetained);
+    if (liveSnapshot === snapshot) hasUnsavedChanges = false;
     blockedNoticeDismissed = false;
     if (storageTrouble?.kind === "blocked") emitStorageTrouble(null);
   } catch (err) {

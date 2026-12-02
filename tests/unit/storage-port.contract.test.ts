@@ -814,4 +814,21 @@ describe("LocalStoragePort failure classification", () => {
 
     vi.resetModules();
   });
+
+  it("protects another tab's uncommitted blob during reclaimBlobs and saveProject sweeps", async () => {
+    const tabA = new LocalStoragePort();
+    const tabB = new LocalStoragePort();
+
+    await tabB.putBlob("tab-b-inflight", blobOf("new voice"));
+    await tabA.reclaimBlobs(initHistory(emptyProject("tab-a")));
+    expect(textOf((await tabB.getBlob("tab-b-inflight"))!)).toBe("new voice");
+
+    const projA = emptyProject("tab-a");
+    await tabA.saveProject(projA, initHistory(projA));
+    expect(textOf((await tabB.getBlob("tab-b-inflight"))!)).toBe("new voice");
+
+    const projB = withRecording(emptyProject("tab-b"), recordingClip("cb", "tab-b-inflight"));
+    await tabB.saveProject(projB, initHistory(projB));
+    expect(textOf((await tabA.getBlob("tab-b-inflight"))!)).toBe("new voice");
+  });
 });

@@ -35,8 +35,82 @@ import type { Project } from "../core/types.ts";
 const KEY = "ibeetkidz:projects";
 /** Where an unreadable index is set aside instead of being overwritten. */
 const CORRUPT_KEY = `${KEY}:corrupt`;
+/** Cross-tab lease protecting newly written blobs before their project index publishes. */
+const PENDING_BLOBS_KEY = `${KEY}:pending-blobs`;
+const PENDING_BLOB_TTL_MS = 60_000;
 const DB_NAME = "ibeetkidz";
 const BLOB_STORE = "blobs";
+
+interface PendingBlobEntry {
+  readonly id: string;
+  readonly owner: string;
+  readonly expiresAt: number;
+}
+
+let nextOwnerSeq = 0;
+
+function readPendingBlobs(now: number): Record<string, PendingBlobEntry> {
+  try {
+    const raw = localStorage.getItem(PENDING_BLOBS_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, PendingBlobEntry> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (!value || typeof value !== "object") continue;
+      const entry = value as Partial<PendingBlobEntry>;
+      if (
+        typeof entry.id === "string"
+        && typeof entry.owner === "string"
+        && typeof entry.expiresAt === "number"
+        && Number.isFinite(entry.expiresAt)
+        && entry.expiresAt > now
+      ) {
+        out[key] = { id: entry.id, owner: entry.owner, expiresAt: entry.expiresAt };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writePendingBlobs(entries: Record<string, PendingBlobEntry>): void {
+  try {
+    if (Object.keys(entries).length === 0) localStorage.removeItem(PENDING_BLOBS_KEY);
+    else localStorage.setItem(PENDING_BLOBS_KEY, JSON.stringify(entries));
+  } catch {
+    // Best-effort cross-tab lease; localStorage quota/lock is surfaced on index write.
+  }
+}
+
+function markPendingBlob(owner: string, id: string): void {
+  const now = Date.now();
+  const entries = readPendingBlobs(now);
+  entries[`${owner}:${id}`] = { id, owner, expiresAt: now + PENDING_BLOB_TTL_MS };
+  writePendingBlobs(entries);
+}
+
+function clearPendingBlobs(owner: string, id?: string): void {
+  const entries = readPendingBlobs(Date.now());
+  let changed = false;
+  for (const [key, entry] of Object.entries(entries)) {
+    if (entry.owner === owner && (id === undefined || entry.id === id)) {
+      delete entries[key];
+      changed = true;
+    }
+  }
+  if (changed) writePendingBlobs(entries);
+}
+
+function foreignPendingBlobIds(owner: string): Set<string> {
+  const entries = readPendingBlobs(Date.now());
+  const out = new Set<string>();
+  for (const entry of Object.values(entries)) {
+    if (entry.owner !== owner) out.add(entry.id);
+  }
+  return out;
+}
 
 // ── The saved-project index ──────────────────────────────────────────────────
 // Parsed, not cast (the S5 invariant, one layer out): what comes back from
@@ -281,6 +355,8 @@ async function tx<T>(
 }
 
 export class LocalStoragePort implements StoragePort {
+  private readonly ownerId = `port-${++nextOwnerSeq}-${globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)}`;
+
   async saveProject(
     project: Project,
     reachable?: ReachableProjects,
@@ -305,6 +381,7 @@ export class LocalStoragePort implements StoragePort {
     } catch (err) {
       throw writeFailure(err, "could not write the saved-project index");
     }
+    clearPendingBlobs(this.ownerId);
 
     // Housekeeping, strictly after the song is safely stored, and strictly
     // opt-in (see the retention rule on the port). `project`'s own blobs are
@@ -319,8 +396,10 @@ export class LocalStoragePort implements StoragePort {
         if (!sibling.ok) return;
         saved.push(sibling.value);
       }
+      const retained = new Set(reachableBlobIds(reachable, saved));
+      for (const id of foreignPendingBlobIds(this.ownerId)) retained.add(id);
       try {
-        await collectBlobs(reachableBlobIds(reachable, saved));
+        await collectBlobs(retained);
       } catch {
         // Bare on purpose: the save SUCCEEDED. Failing it now because a stale
         // blob couldn't be swept would report a loss that didn't happen and
@@ -373,9 +452,11 @@ export class LocalStoragePort implements StoragePort {
   }
 
   async putBlob(id: string, blob: Blob): Promise<void> {
+    markPendingBlob(this.ownerId, id);
     try {
       await tx("readwrite", (store) => store.put(blob, id));
     } catch (err) {
+      clearPendingBlobs(this.ownerId, id);
       // Classified, not assumed: this catch also covers `openDb()` rejecting,
       // which is "this browser has no usable IndexedDB", not "your device is
       // full" — reporting the latter was S4's mislabelled-quota bug.
@@ -421,7 +502,9 @@ export class LocalStoragePort implements StoragePort {
       if (!parsed.ok) return;
       saved.push(parsed.value);
     }
-    await collectBlobs(reachableBlobIds(reachable, saved));
+    const retained = new Set(reachableBlobIds(reachable, saved));
+    for (const id of foreignPendingBlobIds(this.ownerId)) retained.add(id);
+    await collectBlobs(retained);
   }
 }
 

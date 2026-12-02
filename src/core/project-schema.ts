@@ -203,7 +203,12 @@ const ClipSchema = z
       .transform((effects) => effects.slice(-MAX_CLIP_EFFECTS)),
     color: z.string(),
     label: z.string(),
-    loopBeats: z.number().finite().int().min(1).max(MAX_LOOP_BEATS).optional(),
+    loopBeats: z
+      .number()
+      .finite()
+      .min(1)
+      .transform((beats) => Math.max(1, Math.min(MAX_LOOP_BEATS, Math.round(beats))))
+      .optional(),
   })
   .transform(compact);
 

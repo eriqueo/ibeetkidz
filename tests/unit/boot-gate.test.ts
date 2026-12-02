@@ -554,4 +554,42 @@ describe("BootGate failure paths", () => {
       "recorded sounds couldn't wake up",
     );
   });
+
+  it("prunes recordings against the live store so a take added mid-save is never dropped", async () => {
+    let releaseSave!: () => void;
+    const saveGate = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
+    vi.spyOn(LocalStoragePort.prototype, "putBlob").mockResolvedValue(undefined);
+    vi.spyOn(LocalStoragePort.prototype, "saveProject").mockImplementation(() => saveGate);
+    const prune = vi.spyOn(ToneSoundPort.prototype, "pruneRecordings");
+    await mount(createElement("span", null));
+
+    await act(async () => {
+      api?.save();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Kid finishes a new take while the earlier save is still awaiting IndexedDB/localStorage.
+    api?.dispatch({
+      type: "addClip",
+      clip: {
+        id: "clip-mid-save",
+        source: { kind: "recording", bufferId: "buffer-mid-save" },
+        effects: [],
+        color: "#ffffff",
+        label: "Mid-save take",
+      },
+    });
+
+    await act(async () => {
+      releaseSave();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const retained = prune.mock.calls.at(-1)?.[0];
+    expect(retained?.has("buffer-mid-save")).toBe(true);
+  });
 });

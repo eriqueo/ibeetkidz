@@ -780,6 +780,37 @@ describe("endless playback", () => {
     expect(engine.isPlaying).toBe(true);
     const blob = await engine.renderSong(project);
     expect(blob.type).toBe("audio/wav");
+
+    // Replacement playback (playLoop / playCarLoop) aborts an in-flight renderSong.
+    let activeSignal: AbortSignal | undefined;
+    sound.captureBarsImpl = (_bars, signal) =>
+      new Promise<Blob>((_resolve, reject) => {
+        activeSignal = signal;
+        signal?.addEventListener("abort", () => reject(new DOMException("Song export cancelled", "AbortError")), { once: true });
+      });
+    const replacedExport = engine.renderSong(project);
+    await vi.waitFor(() => expect(activeSignal).toBeDefined());
+    const stopTransport = vi.spyOn(sound, "stopTransport");
+    await engine.playLoop(project);
+    expect(activeSignal?.aborted).toBe(true);
+    await expect(replacedExport).rejects.toMatchObject({ name: "AbortError" });
+    expect(engine.isPlaying).toBe(true);
+    expect(stopTransport).not.toHaveBeenCalled();
+
+    let carSignal: AbortSignal | undefined;
+    sound.captureBarsImpl = (_bars, signal) =>
+      new Promise<Blob>((_resolve, reject) => {
+        carSignal = signal;
+        signal?.addEventListener("abort", () => reject(new DOMException("Song export cancelled", "AbortError")), { once: true });
+      });
+    const carExport = engine.renderSong(project);
+    await vi.waitFor(() => expect(carSignal).toBeDefined());
+    stopTransport.mockClear();
+    await engine.playCarLoop(project.activePartId!, project);
+    expect(carSignal?.aborted).toBe(true);
+    await expect(carExport).rejects.toMatchObject({ name: "AbortError" });
+    expect(engine.isPlaying).toBe(true);
+    expect(stopTransport).not.toHaveBeenCalled();
   });
 
   it("keeps both Ride and Workshop Loop running without a hidden finite-count API", async () => {

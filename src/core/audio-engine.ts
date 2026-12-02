@@ -196,6 +196,7 @@ export class AudioEngine {
     if (!this.started) return;
     const part = project.parts.find((p) => p.id === partId);
     if (!part) return;
+    this.abortRender();
     const gen = ++this.playGen;
     this.reconcileGen++;
     const plan = playbackPlan(project, "loop", this.reversed, part.layers);
@@ -231,6 +232,7 @@ export class AudioEngine {
    *  transport. "loop" = Home's Play (active car); "ride" = the whole song. */
   private async playIn(mode: PlayMode, project: Project): Promise<void> {
     if (!this.started) return;
+    this.abortRender();
     const gen = ++this.playGen;
     const committed = await this.reconcileIn(mode, project, true);
     if (!committed || gen !== this.playGen) return;
@@ -288,9 +290,9 @@ export class AudioEngine {
    *  Resolves with the file; playback is fully stopped afterwards. */
   async renderSong(project: Project): Promise<Blob> {
     if (!this.started) throw new Error("audio not started");
+    this.abortRender();
     const gen = ++this.playGen;
     this.reconcileGen++;
-    this.renderAbort?.abort();
     const controller = new AbortController();
     this.renderAbort = controller;
     this.sound.stopTransport();
@@ -342,11 +344,15 @@ export class AudioEngine {
     return this.mode;
   }
 
+  private abortRender(): void {
+    this.renderAbort?.abort();
+    this.renderAbort = null;
+  }
+
   stop(): void {
     this.playGen++;
     this.reconcileGen++;
-    this.renderAbort?.abort();
-    this.renderAbort = null;
+    this.abortRender();
     this.sound.stopTransport();
     this.sound.clearTerrain();
     this.playing = false;
