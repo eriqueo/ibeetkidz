@@ -12,7 +12,7 @@ import {
 } from "react";
 import { ToneSoundPort } from "../adapters/tone-sound-port.ts";
 import { LocalStoragePort } from "../adapters/local-storage-port.ts";
-import { QuotaExceededError, StorageError } from "../ports/storage-port.ts";
+import { QuotaExceededError, StorageError, reachableBlobIds } from "../ports/storage-port.ts";
 import { AudioEngine } from "../core/audio-engine.ts";
 import { createRng, type RngPort } from "../core/rng.ts";
 import {
@@ -365,9 +365,21 @@ export function reportSaveTrouble(copy: KidMessage): void {
   emitStorageTrouble({ kind: "save", copy });
 }
 
+const persistedBlobIds = new Set<string>();
+let hasUnsavedChanges = false;
+let persistInFlight: Promise<void> | null = null;
+let persistQueued = false;
+
 /** Reset the notice channel and its acknowledgement state. */
 export function clearStorageTrouble(): void {
+  if (autosaveTimer) {
+    clearTimeout(autosaveTimer);
+    autosaveTimer = undefined;
+  }
   blockedNoticeDismissed = false;
+  persistedBlobIds.clear();
+  hasUnsavedChanges = false;
+  persistQueued = false;
   emitStorageTrouble(null);
 }
 
@@ -446,14 +458,37 @@ export function probeEnvironment(): BootProbe {
   return { audio: hasAudioContext(), storage: storageReachable() };
 }
 
-async function persist(): Promise<void> {
+async function runPersistPass(): Promise<void> {
+  if (autosaveTimer) {
+    clearTimeout(autosaveTimer);
+    autosaveTimer = undefined;
+  }
   let step: StorageStep = "save-recordings";
   try {
-    const project = getProject();
+    const snapshot = store.getSnapshot();
+    const project = snapshot.present;
     for (const clip of Object.values(project.clips)) {
       if (clip.source.kind === "recording") {
-        const blob = sound.getRecordingBlob(clip.source.bufferId);
-        if (blob) await storage.putBlob(clip.source.bufferId, blob);
+        const { bufferId } = clip.source;
+        if (persistedBlobIds.has(bufferId)) continue;
+        const blob = sound.getRecordingBlob(bufferId);
+        if (blob) {
+          try {
+            await storage.putBlob(bufferId, blob);
+          } catch (err) {
+            if (err instanceof QuotaExceededError && storage.reclaimBlobs) {
+              try {
+                await storage.reclaimBlobs(snapshot);
+              } catch (sweepErr) {
+                console.warn("reclaimBlobs sweep failed before putBlob retry", sweepErr);
+              }
+              await storage.putBlob(bufferId, blob);
+            } else {
+              throw err;
+            }
+          }
+          persistedBlobIds.add(bufferId);
+        }
       }
     }
     // Blobs are the transaction's payload; the project index is its commit
@@ -462,16 +497,41 @@ async function persist(): Promise<void> {
     // no reachable undo/redo state can restore.
     recordStorageResult(step);
     step = "save-project";
-    await storage.saveProject(project, store.getSnapshot());
+    await storage.saveProject(project, snapshot);
     recordStorageResult(step);
+    const retained = reachableBlobIds(snapshot, [project]);
+    for (const id of persistedBlobIds) {
+      if (!retained.has(id)) persistedBlobIds.delete(id);
+    }
+    sound.pruneRecordings?.(retained);
+    if (store.getSnapshot() === snapshot) hasUnsavedChanges = false;
     blockedNoticeDismissed = false;
     if (storageTrouble?.kind === "blocked") emitStorageTrouble(null);
   } catch (err) {
     recordStorageResult(step, err);
+    hasUnsavedChanges = true;
     // Autosave fires on a timer; it must never take the app down. Record the
     // failure instead so the kid finds out that saving stopped working.
     reportStorageTrouble(err instanceof QuotaExceededError ? "full" : "blocked");
   }
+}
+
+function persist(): Promise<void> {
+  if (persistInFlight) {
+    persistQueued = true;
+    return persistInFlight;
+  }
+  const run = runPersistPass().finally(() => {
+    persistInFlight = null;
+    if (persistQueued && storageTrouble?.kind !== "full") {
+      persistQueued = false;
+      void persist();
+    } else {
+      persistQueued = false;
+    }
+  });
+  persistInFlight = run;
+  return run;
 }
 
 // Autosave: the Loop Stage is a thing you iterate on, so the jam should always
@@ -479,6 +539,7 @@ async function persist(): Promise<void> {
 // flurry of edits collapses into one write.
 let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
 store.subscribe(() => {
+  hasUnsavedChanges = true;
   // Don't re-arm against a sink we already know is full. Without this the
   // debounce keeps firing every 800ms of editing, forever, retrying a write
   // that cannot succeed — an unbounded retry against a known-dead sink. The
@@ -525,18 +586,37 @@ export async function loadLast(): Promise<void> {
   // hydration. A single corrupt recording must not make the child's whole song
   // disappear behind the initial empty project.
   store.replace(initHistory(project));
+  persistedBlobIds.clear();
+  let failedRecordings = 0;
+  let lastRecordingError: unknown;
   for (const clip of Object.values(project.clips)) {
     if (clip.source.kind === "recording") {
       const blob = await storage.getBlob(clip.source.bufferId);
-      if (!blob) continue;
+      if (!blob) {
+        failedRecordings++;
+        lastRecordingError ??= new Error(`missing recording ${clip.source.bufferId}`);
+        continue;
+      }
       try {
         await sound.rehydrate(clip.source.bufferId, blob);
+        persistedBlobIds.add(clip.source.bufferId);
       } catch (err) {
+        failedRecordings++;
+        lastRecordingError ??= err;
         // Hydration is isolated per recording so valid siblings still wake up.
         // The clip metadata and persisted blob remain intact for a later reload.
         console.warn(`could not hydrate recording ${clip.source.bufferId}`, err);
       }
     }
+  }
+  if (failedRecordings > 0) {
+    recordStorageResult("load-recordings", lastRecordingError);
+    reportSaveTrouble({
+      title: "🎤 Some recorded sounds couldn't wake up.",
+      body: "Your song is still here, though some voice clips may be quiet.",
+    });
+  } else {
+    recordStorageResult("load-recordings");
   }
 }
 
@@ -650,7 +730,12 @@ const StorageNotice: FC = () => {
       <p className="storage-notice-body">{copy.body}</p>
       <button type="button" autoFocus onClick={() => {
         if (storageTrouble?.kind === "blocked") blockedNoticeDismissed = true;
+        const wasFull = storageTrouble?.kind === "full";
         emitStorageTrouble(null);
+        if (wasFull && hasUnsavedChanges) {
+          if (autosaveTimer) clearTimeout(autosaveTimer);
+          autosaveTimer = setTimeout(() => void persist(), 800);
+        }
       }}>
         OK!
       </button>

@@ -420,5 +420,138 @@ describe("BootGate failure paths", () => {
       "could not hydrate recording buffer-corrupt",
       expect.any(DOMException),
     );
+    expect(container.querySelector("#storage-notice")?.textContent).toContain(
+      "recorded sounds couldn't wake up",
+    );
+  });
+
+  it("skips redundant putBlob writes and prunes dropped recordings after saving", async () => {
+    const blob = new Blob(["recording"], { type: "audio/webm" });
+    vi.spyOn(ToneSoundPort.prototype, "getRecordingBlob").mockImplementation((id) =>
+      id === "buffer-dedup" ? blob : null,
+    );
+    const prune = vi.spyOn(ToneSoundPort.prototype, "pruneRecordings");
+    const putBlob = vi.spyOn(LocalStoragePort.prototype, "putBlob").mockResolvedValue(undefined);
+    const saveProject = vi.spyOn(LocalStoragePort.prototype, "saveProject").mockResolvedValue(undefined);
+    await mount(createElement("span", null));
+
+    api?.dispatch({
+      type: "addClip",
+      clip: {
+        id: "clip-dedup",
+        source: { kind: "recording", bufferId: "buffer-dedup" },
+        effects: [],
+        color: "#ffffff",
+        label: "Dedup test",
+      },
+    });
+    await act(async () => {
+      api?.save();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(putBlob).toHaveBeenCalledTimes(1);
+    expect(putBlob).toHaveBeenCalledWith("buffer-dedup", blob);
+    expect(saveProject).toHaveBeenCalledTimes(1);
+    expect(prune).toHaveBeenCalledTimes(1);
+
+    api?.dispatch({ type: "setTempo", bpm: 132 });
+    await act(async () => {
+      api?.save();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(putBlob).toHaveBeenCalledTimes(1);
+    expect(saveProject).toHaveBeenCalledTimes(2);
+  });
+
+  it("reclaims orphaned blobs and retries putBlob when IndexedDB hits quota", async () => {
+    const blob = new Blob(["recording"], { type: "audio/webm" });
+    vi.spyOn(ToneSoundPort.prototype, "getRecordingBlob").mockImplementation((id) =>
+      id === "buffer-quota-retry" ? blob : null,
+    );
+    const reclaim = vi.spyOn(LocalStoragePort.prototype, "reclaimBlobs").mockResolvedValue(undefined);
+    const putBlob = vi
+      .spyOn(LocalStoragePort.prototype, "putBlob")
+      .mockRejectedValueOnce(new QuotaExceededError("full"))
+      .mockResolvedValueOnce(undefined);
+    const saveProject = vi.spyOn(LocalStoragePort.prototype, "saveProject").mockResolvedValue(undefined);
+    await mount(createElement("span", null));
+
+    api?.dispatch({
+      type: "addClip",
+      clip: {
+        id: "clip-quota-retry",
+        source: { kind: "recording", bufferId: "buffer-quota-retry" },
+        effects: [],
+        color: "#ffffff",
+        label: "Quota retry",
+      },
+    });
+    await act(async () => {
+      api?.save();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(reclaim).toHaveBeenCalledOnce();
+    expect(putBlob).toHaveBeenCalledTimes(2);
+    expect(saveProject).toHaveBeenCalledOnce();
+    expect(container.querySelector("#storage-notice")).toBeNull();
+  });
+
+  it("re-arms autosave after dismissing a full-device warning with unsaved changes", async () => {
+    vi.useFakeTimers();
+    const saveProject = vi
+      .spyOn(LocalStoragePort.prototype, "saveProject")
+      .mockRejectedValueOnce(new QuotaExceededError())
+      .mockResolvedValueOnce(undefined);
+    await mount(createElement("span", null));
+
+    await act(async () => {
+      api?.save();
+    });
+    expect(container.querySelector("#storage-notice")?.textContent).toContain("No more room!");
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>("#storage-notice button")?.click();
+    });
+    expect(container.querySelector("#storage-notice")).toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(801);
+    });
+    expect(saveProject).toHaveBeenCalledTimes(2);
+  });
+
+  it("surfaces a gentle notice when a persisted recording blob is missing on boot", async () => {
+    const started = vi.fn();
+    let saved = emptyProject("saved-missing-blob", "Missing Voice");
+    saved = reduce(saved, {
+      type: "addClip",
+      clip: {
+        id: "missing-clip",
+        source: { kind: "recording", bufferId: "buffer-missing" },
+        effects: [],
+        color: "#ffffff",
+        label: "Missing clip",
+      },
+    });
+    vi.spyOn(LocalStoragePort.prototype, "listProjects").mockResolvedValue([
+      { id: saved.id, name: saved.name, savedAt: 1 },
+    ]);
+    vi.spyOn(LocalStoragePort.prototype, "loadProject").mockResolvedValue(saved);
+    vi.spyOn(LocalStoragePort.prototype, "getBlob").mockResolvedValue(null);
+    vi.spyOn(AudioEngine.prototype, "start").mockResolvedValue(undefined);
+
+    await mount(createElement(BootGate, { onStarted: started }));
+    await tapBoot();
+
+    expect(started).toHaveBeenCalledOnce();
+    expect(container.querySelector("#storage-notice")?.textContent).toContain(
+      "recorded sounds couldn't wake up",
+    );
   });
 });

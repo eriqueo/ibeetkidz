@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 // or error messages (which can quote saved content) enter the report.
 export type StorageStep =
   | "probe-write" | "probe-remove" | "probe-indexeddb"
-  | "list-projects" | "load-project" | "save-recordings" | "save-project";
+  | "list-projects" | "load-project" | "load-recordings" | "save-recordings" | "save-project";
 
 const enabled = new URLSearchParams(window.location.search).has("storagecheck");
 const results = new Map<StorageStep, { current: string; firstFailure?: string }>();

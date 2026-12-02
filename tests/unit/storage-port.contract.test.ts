@@ -237,6 +237,21 @@ class MemoryStoragePort implements StoragePort {
   async deleteBlob(id: string): Promise<void> {
     this.blobs.delete(id);
   }
+
+  async reclaimBlobs(reachable: ReachableProjects): Promise<void> {
+    const read = this.read();
+    if (!read.ok) return;
+    const saved: Project[] = [];
+    for (const id of Object.keys(read.index)) {
+      const proj = await this.loadProject(id).catch(() => null);
+      if (!proj) return;
+      saved.push(proj);
+    }
+    const retained = reachableBlobIds(reachable, saved);
+    for (const id of [...this.blobs.keys()]) {
+      if (!retained.has(id)) this.blobs.delete(id);
+    }
+  }
 }
 
 // ── Harness builders ─────────────────────────────────────────────────────────
@@ -529,6 +544,38 @@ function storagePortContract(
 
       expect(await port.getBlob("buf-1")).toBeNull();
     });
+
+    it("reclaimBlobs sweeps orphans while preserving active history and readable saves", async () => {
+      await port.putBlob("buf-saved", blobOf("saved"));
+      await port.putBlob("buf-active", blobOf("active"));
+      await port.putBlob("buf-orphan", blobOf("orphan"));
+      await port.saveProject(withRecording(emptyProject("saved-p"), recordingClip("cs", "buf-saved")));
+
+      const activeHistory = initHistory(
+        withRecording(emptyProject("active-p"), recordingClip("ca", "buf-active")),
+      );
+      await port.reclaimBlobs?.(activeHistory);
+
+      expect(await port.getBlob("buf-saved")).not.toBeNull();
+      expect(await port.getBlob("buf-active")).not.toBeNull();
+      expect(await port.getBlob("buf-orphan")).toBeNull();
+    });
+
+    it("reclaimBlobs aborts without deleting blobs when any saved project or index is unreadable", async () => {
+      await port.saveProject(emptyProject("newer-p"));
+      await port.putBlob("buf-orphan", blobOf("maybe-owned-by-newer"));
+      harness.corruptSavedProject(
+        "newer-p",
+        JSON.stringify({ schemaVersion: 99, id: "newer-p" }),
+      );
+
+      await port.reclaimBlobs?.(initHistory(emptyProject("active-p")));
+      expect(await port.getBlob("buf-orphan")).not.toBeNull();
+
+      harness.corruptIndex();
+      await port.reclaimBlobs?.(initHistory(emptyProject("active-p")));
+      expect(await port.getBlob("buf-orphan")).not.toBeNull();
+    });
   });
 }
 
@@ -663,6 +710,107 @@ describe("LocalStoragePort failure classification", () => {
     );
 
     await expect(new Fresh().getBlob("buf-1")).resolves.toBeNull();
+
+    vi.resetModules();
+  });
+
+  it("rotates quarantined corrupt index backups instead of overwriting history", async () => {
+    const port = new LocalStoragePort();
+    localStorage.setItem(REAL_KEY, "{ corrupt one");
+    await port.saveProject(emptyProject("p1"));
+    expect(localStorage.getItem(REAL_CORRUPT_KEY)).toBe("{ corrupt one");
+
+    localStorage.setItem(REAL_KEY, "{ corrupt two");
+    await port.saveProject(emptyProject("p2"));
+    expect(localStorage.getItem(REAL_CORRUPT_KEY)).toBe("{ corrupt two");
+    expect(localStorage.getItem(`${REAL_CORRUPT_KEY}:1`)).toBe("{ corrupt one");
+
+    localStorage.setItem(REAL_KEY, "{ corrupt three");
+    await port.saveProject(emptyProject("p3"));
+    expect(localStorage.getItem(REAL_CORRUPT_KEY)).toBe("{ corrupt three");
+    expect(localStorage.getItem(`${REAL_CORRUPT_KEY}:1`)).toBe("{ corrupt two");
+    expect(localStorage.getItem(`${REAL_CORRUPT_KEY}:2`)).toBe("{ corrupt one");
+  });
+
+  it("waits for transaction commit instead of request success and retries InvalidStateError", async () => {
+    vi.resetModules();
+    let opens = 0;
+    let txCalls = 0;
+    const makeFakeDb = () => ({
+      objectStoreNames: { contains: () => true },
+      onclose: null as (() => void) | null,
+      onversionchange: null as (() => void) | null,
+      close: () => undefined,
+      transaction: () => {
+        const step = ++txCalls;
+        if (step === 2) {
+          throw new DOMException("database connection closing", "InvalidStateError");
+        }
+        const txObj: Record<string, unknown> = {
+          error: null,
+          oncomplete: null,
+          onerror: null,
+          onabort: null,
+          objectStore: () => ({
+            put: () => {
+              const req: Record<string, unknown> = {
+                result: undefined,
+                error: null,
+                onsuccess: null,
+                onerror: null,
+              };
+              queueMicrotask(() => {
+                (req.onsuccess as (() => void) | null)?.();
+                queueMicrotask(() => {
+                  if (step === 1) {
+                    txObj.error = new DOMException("quota full", "QuotaExceededError");
+                    (txObj.onabort as (() => void) | null)?.();
+                  } else {
+                    (txObj.oncomplete as (() => void) | null)?.();
+                  }
+                });
+              });
+              return req;
+            },
+          }),
+        };
+        return txObj;
+      },
+    });
+    const fakeIndexedDb = {
+      open: () => {
+        opens++;
+        const openReq: Record<string, unknown> = {
+          result: makeFakeDb(),
+          error: null,
+          onsuccess: null,
+          onerror: null,
+          onupgradeneeded: null,
+        };
+        queueMicrotask(() => {
+          (openReq.onsuccess as (() => void) | null)?.();
+        });
+        return openReq;
+      },
+    };
+    vi.stubGlobal("indexedDB", fakeIndexedDb);
+
+    const { LocalStoragePort: Fresh } = await import(
+      "../../src/adapters/local-storage-port.ts"
+    );
+    const ports = await import("../../src/ports/storage-port.ts");
+    const fresh = new Fresh();
+
+    // Even when req.onsuccess fired, an abort on commit with QuotaExceededError rejects as QuotaExceededError.
+    await expect(fresh.putBlob("buf-abort", blobOf("data"))).rejects.toBeInstanceOf(
+      ports.QuotaExceededError,
+    );
+
+    // If the cached connection closes (InvalidStateError), tx clears dbPromise and reopens once.
+    const cachedDb = await fresh.putBlob("buf-retry", blobOf("data"));
+    expect(cachedDb).toBeUndefined();
+    expect(opens).toBe(2);
+    expect(txCalls).toBe(3);
 
     vi.resetModules();
   });

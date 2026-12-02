@@ -195,4 +195,7 @@ export interface StoragePort {
    * which enforces the retention rule; this is the single-blob primitive.
    */
   deleteBlob(id: string): Promise<void>;
+
+  /** Sweep orphaned blobs not referenced by `reachable` or saved projects. */
+  reclaimBlobs?(reachable: ReachableProjects): Promise<void>;
 }

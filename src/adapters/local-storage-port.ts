@@ -125,7 +125,17 @@ function readIndex(): IndexRead {
 function quarantineCorruptIndex(): void {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw !== null) localStorage.setItem(CORRUPT_KEY, raw);
+    if (raw === null) return;
+    // Rotate up to two prior backups so repeated torn writes keep history.
+    try {
+      const prev0 = localStorage.getItem(CORRUPT_KEY);
+      const prev1 = localStorage.getItem(`${CORRUPT_KEY}:1`);
+      if (prev1 !== null) localStorage.setItem(`${CORRUPT_KEY}:2`, prev1);
+      if (prev0 !== null) localStorage.setItem(`${CORRUPT_KEY}:1`, prev0);
+    } catch {
+      // Best-effort backup rotation; keep attempting to store the newest raw index.
+    }
+    localStorage.setItem(CORRUPT_KEY, raw);
   } catch {
     // Bare on purpose: quarantine is a courtesy for a human debugging later. If
     // it fails (no room for a second copy, storage gone), the SAVE must still
@@ -177,7 +187,17 @@ function openDb(): Promise<IDBDatabase> {
         db.createObjectStore(BLOB_STORE);
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => {
+        if (dbPromise === pending) dbPromise = null;
+      };
+      db.onversionchange = () => {
+        db.close();
+        if (dbPromise === pending) dbPromise = null;
+      };
+      resolve(db);
+    };
     req.onerror = () => reject(req.error ?? new Error("IndexedDB open failed"));
   });
   // Cache the handle, but NOT a rejection. Memoizing the failure poisoned the
@@ -192,19 +212,72 @@ function openDb(): Promise<IDBDatabase> {
   return pending;
 }
 
-function tx<T>(
+function isInvalidStateError(err: unknown): boolean {
+  return (
+    (typeof DOMException !== "undefined" &&
+      err instanceof DOMException &&
+      err.name === "InvalidStateError") ||
+    (err instanceof Error && err.name === "InvalidStateError")
+  );
+}
+
+function runTx<T>(
+  db: IDBDatabase,
   mode: IDBTransactionMode,
   run: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
-  return openDb().then(
-    (db) =>
-      new Promise<T>((resolve, reject) => {
-        const transaction = db.transaction(BLOB_STORE, mode);
-        const req = run(transaction.objectStore(BLOB_STORE));
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error ?? new Error("IndexedDB op failed"));
-      }),
-  );
+  return new Promise<T>((resolve, reject) => {
+    const transaction = db.transaction(BLOB_STORE, mode);
+    const req = run(transaction.objectStore(BLOB_STORE));
+    let settled = false;
+    let hasResult = false;
+    let result: T;
+    let lastReqError: unknown = null;
+
+    const fail = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+
+    req.onsuccess = () => {
+      hasResult = true;
+      result = req.result;
+    };
+    req.onerror = () => {
+      lastReqError = req.error;
+      fail(req.error ?? transaction.error ?? new Error("IndexedDB op failed"));
+    };
+    // Wait for transaction completion so write durability and commit-time
+    // QuotaExceededError / abort failures settle accurately.
+    transaction.oncomplete = () => {
+      if (settled) return;
+      settled = true;
+      if (hasResult) resolve(result);
+      else reject(new Error("IndexedDB transaction completed without a request result"));
+    };
+    transaction.onerror = () => {
+      fail(transaction.error ?? lastReqError ?? new Error("IndexedDB transaction failed"));
+    };
+    transaction.onabort = () => {
+      fail(transaction.error ?? lastReqError ?? new Error("IndexedDB transaction aborted"));
+    };
+  });
+}
+
+async function tx<T>(
+  mode: IDBTransactionMode,
+  run: (store: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
+  const db = await openDb();
+  try {
+    return await runTx(db, mode, run);
+  } catch (err) {
+    if (!isInvalidStateError(err)) throw err;
+    dbPromise = null;
+    const reopened = await openDb();
+    return runTx(reopened, mode, run);
+  }
 }
 
 export class LocalStoragePort implements StoragePort {
@@ -336,6 +409,19 @@ export class LocalStoragePort implements StoragePort {
     } catch (err) {
       throw writeFailure(err, `could not delete recording ${id}`);
     }
+  }
+
+  async reclaimBlobs(reachable: ReachableProjects): Promise<void> {
+    const read = readIndex();
+    if (!read.ok) return;
+    const saved: Project[] = [];
+    for (const entry of Object.values(read.index)) {
+      const parsed = parseSave(entry.json);
+      // A newer or unreadable saved project may still own recordings in IDB.
+      if (!parsed.ok) return;
+      saved.push(parsed.value);
+    }
+    await collectBlobs(reachableBlobIds(reachable, saved));
   }
 }
 
