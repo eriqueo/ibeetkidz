@@ -28,6 +28,7 @@ import {
   normalizeBpm,
   loopCacheKey,
   bakeKey,
+  isDerivedKeyForBuffer,
   preparedClipKey,
   builtinDrumKind,
   limitPeak,
@@ -331,12 +332,17 @@ export class ToneSoundPort implements SoundPort {
    *  finds, so the plan being scheduled is always the most-recent set; a plan
    *  larger than the budget falls back to scheduleStep's async resolve. */
   private readonly preparedClips = new ByteLru<string, AudioBuffer>(DERIVED_CACHE_BYTES, audioBufferBytes);
+  /** Transient pin across preparePlayback → schedulePlayback so large multi-car
+   *  plans that exceed DERIVED_CACHE_BYTES never force bar-1 async fallback. */
+  private stageDepth = 0;
+  private readonly stagedClips = new Map<string, AudioBuffer>();
   /** Silence-trimmed copies of recordings, keyed by buffer id, used as the
    *  Voice Keys sampler one-shot so a note speaks immediately (a raw take has
    *  dead air before the voice starts — a short note would otherwise be silent). */
   private readonly voiceSampleCache = new ByteLru<BufferId, Tone.ToneAudioBuffer>(
     DERIVED_CACHE_BYTES,
     audioBufferBytes,
+    (bufId, sample) => this.releaseVoiceSampleResources(bufId, sample),
   );
   /** Synthesized built-in drums by kind+ring+pitch bucket. Kept OUT of
    *  `buffers` (originals, never evicted): dragging length/tune mints a new
@@ -459,6 +465,33 @@ export class ToneSoundPort implements SoundPort {
   private readonly sparePlayers: Tone.Player[] = [];
   /** The recycle key each live voice was built under. */
   private readonly voiceKinds = new Map<MelodyVoice, string>();
+  /** Last scheduled start time per reused Tone source/voice so late lookahead
+   *  ticks never collide on equal clamped timestamps inside Source._state. */
+  private readonly lastNodeStart = new WeakMap<object, number>();
+
+  private monotonicStartTime(node: object, requested: number): number {
+    const floor = Math.max(requested, this.liveCtx.rawContext.currentTime);
+    const prev = this.lastNodeStart.get(node);
+    const next = prev !== undefined && floor <= prev ? prev + 1e-4 : floor;
+    this.lastNodeStart.set(node, next);
+    return next;
+  }
+
+  private releaseVoiceSampleResources(
+    bufId: BufferId,
+    sample?: Tone.ToneAudioBuffer,
+  ): void {
+    sample?.dispose();
+    const instrument = voiceBufferId(`voice:${bufId}`) !== null ? (`voice:${bufId}` as InstrumentId) : null;
+    if (!instrument) return;
+    this.melodyTails.delete(instrument);
+    const key = `${instrument}|sampler`;
+    const bin = this.spareVoices.get(key);
+    if (!bin) return;
+    this.spareVoices.delete(key);
+    this.spareVoiceCount = Math.max(0, this.spareVoiceCount - bin.length);
+    for (const voice of bin) voice.dispose();
+  }
 
   /** A scheduled sample player on `buf` feeding `destination`. */
   private scheduledPlayer(
@@ -528,10 +561,12 @@ export class ToneSoundPort implements SoundPort {
    *  the next note retriggers the voice the way any monophonic line does. */
   private disposeSchedule(group: ScheduledGroup, recycle: boolean): void {
     group.active = false;
+    const now = this.liveCtx.immediate();
     for (const player of group.players) {
       if (recycle && this.sparePlayers.length < ToneSoundPort.SPARE_PLAYER_CAP) {
-        player.stop();
+        player.stop(now);
         player.disconnect();
+        this.lastNodeStart.set(player, now);
         this.sparePlayers.push(player);
       } else {
         player.dispose();
@@ -541,11 +576,12 @@ export class ToneSoundPort implements SoundPort {
       const kind = this.voiceKinds.get(voice);
       this.voiceKinds.delete(voice);
       if (recycle && kind !== undefined && this.spareVoiceCount < ToneSoundPort.SPARE_VOICE_CAP) {
-        if (voice instanceof Tone.Sampler) voice.releaseAll();
-        else voice.triggerRelease();
+        if (voice instanceof Tone.Sampler) voice.releaseAll(now);
+        else voice.triggerRelease(now);
         // A bend's pitch ramps must not glide into the next schedule's notes.
-        if ("frequency" in voice) voice.frequency.cancelScheduledValues(this.liveCtx.immediate());
+        if ("frequency" in voice) voice.frequency.cancelScheduledValues(now);
         voice.disconnect();
+        this.lastNodeStart.set(voice, now);
         const bin = this.spareVoices.get(kind);
         if (bin) bin.push(voice);
         else this.spareVoices.set(kind, [voice]);
@@ -1155,12 +1191,57 @@ export class ToneSoundPort implements SoundPort {
     return buf;
   }
 
+  beginPreparedStage(): void {
+    this.stageDepth++;
+  }
+
+  endPreparedStage(): void {
+    if (this.stageDepth > 0 && --this.stageDepth === 0) {
+      this.stagedClips.clear();
+    }
+  }
+
   async prepareClip(clip: Clip, tempoBpm = this.tempoBpm): Promise<void> {
     const bpm = normalizeBpm(tempoBpm);
     const key = preparedClipKey(clip, bpm);
-    if (this.preparedClips.has(key)) return;
+    const hit = this.preparedClips.get(key);
+    if (hit) {
+      if (this.stageDepth > 0) this.stagedClips.set(key, hit);
+      return;
+    }
     const buf = await this.resolveClip(clip, bpm);
-    if (buf) this.preparedClips.set(key, buf);
+    if (buf) {
+      this.preparedClips.set(key, buf);
+      if (this.stageDepth > 0) this.stagedClips.set(key, buf);
+    }
+  }
+
+  discardRecording(bufferId: BufferId): void {
+    this.recordingBlobs.delete(bufferId);
+    this.buffers.delete(bufferId);
+    const sample = this.voiceSampleCache.pop(bufferId);
+    this.releaseVoiceSampleResources(bufferId, sample);
+    for (const cache of [this.bakedCache, this.loopCache, this.preparedClips] as const) {
+      for (const k of [...cache.keys()]) {
+        if (isDerivedKeyForBuffer(k, bufferId)) cache.pop(k);
+      }
+    }
+    for (const k of [...this.stagedClips.keys()]) {
+      if (isDerivedKeyForBuffer(k, bufferId)) this.stagedClips.delete(k);
+    }
+  }
+
+  pruneRecordings(retainedBufferIds: ReadonlySet<BufferId>): void {
+    const stale = new Set<BufferId>();
+    for (const id of this.recordingBlobs.keys()) {
+      if (!retainedBufferIds.has(id)) stale.add(id);
+    }
+    for (const id of this.buffers.keys()) {
+      if (!id.startsWith("builtin:") && !id.startsWith("synth:") && !retainedBufferIds.has(id)) {
+        stale.add(id);
+      }
+    }
+    for (const id of stale) this.discardRecording(id);
   }
 
   private resolveSource(source: ClipSource): AudioBuffer | undefined {
@@ -1414,8 +1495,9 @@ export class ToneSoundPort implements SoundPort {
       subs.forEach((s, k) => {
         const v =
           roll > 1 ? baseVol * (0.5 + 0.5 * (k / (roll - 1))) : baseVol;
-        player.volume.setValueAtTime(Tone.gainToDb(Math.max(0.0001, v)), time + s);
-        player.start(time + s);
+        const when = this.monotonicStartTime(player, time + s);
+        player.volume.setValueAtTime(Tone.gainToDb(Math.max(0.0001, v)), when);
+        player.start(when);
       });
     };
 
@@ -1451,7 +1533,7 @@ export class ToneSoundPort implements SoundPort {
       return;
     }
     const key = preparedClipKey(clip, this.tempoBpm);
-    const prepared = this.preparedClips.get(key);
+    const prepared = this.preparedClips.get(key) ?? this.stagedClips.get(key);
     if (prepared) {
       register(prepared);
       return;
@@ -1547,24 +1629,29 @@ export class ToneSoundPort implements SoundPort {
           // exponential ramp (equal pitch steps sound even). Clear last loop's
           // ramps first so they don't bleed into this one. (Sampler + PluckSynth
           // have no `.frequency` signal, so they fall through to a flat note.)
-          synth.frequency.cancelScheduledValues(time);
-          synth.triggerAttack(noteName, time);
+          const startTime = this.monotonicStartTime(synth, time);
+          synth.frequency.cancelScheduledValues(startTime);
+          synth.triggerAttack(noteName, startTime);
           for (const pt of bend) {
-            const when = time + Math.min(1, Math.max(0, pt.t)) * dur;
+            const when = startTime + Math.min(1, Math.max(0, pt.t)) * dur;
             const hz = Math.max(1, Tone.Frequency(pt.noteName).toFrequency());
             synth.frequency.exponentialRampToValueAtTime(hz, when);
           }
-          synth.triggerRelease(time + dur);
+          synth.triggerRelease(startTime + dur);
         } else if (roll > 1) {
           // Re-pluck the note `roll` times inside the start step (a melody fill).
           const subDur = (stepDur / roll) * 0.9;
           for (const s of subHitOffsets(roll, stepDur)) {
-            synth.triggerAttackRelease(noteName, subDur, time + s);
+            synth.triggerAttackRelease(
+              noteName,
+              subDur,
+              this.monotonicStartTime(synth, time + s),
+            );
           }
         } else {
           // Sustain the voice across the note's length (Stretch), held just shy
           // of the next note so consecutive notes don't smear together.
-          synth.triggerAttackRelease(noteName, dur, time);
+          synth.triggerAttackRelease(noteName, dur, this.monotonicStartTime(synth, time));
         }
       },
       interval,
@@ -1789,10 +1876,26 @@ export class ToneSoundPort implements SoundPort {
     throw new Error("no capture available (no AudioWorklet or ScriptProcessor)");
   }
 
-  async captureBars(bars: number): Promise<Blob> {
+  async captureBars(bars: number, signal?: AbortSignal): Promise<Blob> {
+    const abortError = (): DOMException => new DOMException("Song export cancelled", "AbortError");
+    if (signal?.aborted) throw abortError();
     const transport = this.liveTransport;
     transport.stop(); // also rewinds the playhead to bar 0
     const tap = await this.openMasterTap();
+    if (signal?.aborted) {
+      tap.dispose();
+      throw abortError();
+    }
+    let endEventId: number | undefined;
+    let tailTimer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
+    const abortPromise = signal
+      ? new Promise<never>((_resolve, reject) => {
+          onAbort = () => reject(abortError());
+          if (signal.aborted) onAbort();
+          else signal.addEventListener("abort", onAbort, { once: true });
+        })
+      : null;
     try {
       const beatsPerBar =
         typeof transport.timeSignature === "number" ? transport.timeSignature : 4;
@@ -1800,16 +1903,21 @@ export class ToneSoundPort implements SoundPort {
       // scheduleRepeat cycle would re-trigger the song's first hit into the tail.
       const endTicks = bars * beatsPerBar * transport.PPQ - 1;
       const rideDone = new Promise<void>((resolve) => {
-        transport.scheduleOnce((time) => {
+        endEventId = transport.scheduleOnce((time) => {
           transport.stop(time);
           resolve();
         }, `${endTicks}i`);
       });
       tap.start();
       transport.start();
-      await rideDone;
+      await (abortPromise ? Promise.race([rideDone, abortPromise]) : rideDone);
+      if (signal?.aborted) throw abortError();
       // Let the per-lane echo tails ring out before cutting the take.
-      await new Promise((r) => setTimeout(r, ToneSoundPort.CAPTURE_TAIL_MS));
+      const tailWait = new Promise<void>((r) => {
+        tailTimer = setTimeout(r, ToneSoundPort.CAPTURE_TAIL_MS);
+      });
+      await (abortPromise ? Promise.race([tailWait, abortPromise]) : tailWait);
+      if (signal?.aborted) throw abortError();
       const { left, right } = tap.stop();
       return encodeWav({
         numberOfChannels: 2,
@@ -1818,7 +1926,10 @@ export class ToneSoundPort implements SoundPort {
         getChannelData: (c) => (c === 0 ? left : right),
       });
     } finally {
-      transport.stop();
+      if (tailTimer !== undefined) clearTimeout(tailTimer);
+      if (endEventId !== undefined) transport.clear(endEventId);
+      if (onAbort && signal) signal.removeEventListener("abort", onAbort);
+      if (!signal?.aborted) transport.stop();
       tap.dispose();
     }
   }

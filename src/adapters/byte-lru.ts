@@ -15,6 +15,7 @@ export class ByteLru<K, V> {
   constructor(
     private readonly maxBytes: number,
     private readonly sizeOf: (value: V) => number,
+    private readonly onEvict?: (key: K, value: V) => void,
   ) {}
 
   /** Read and mark as recently used. */
@@ -45,7 +46,21 @@ export class ByteLru<K, V> {
       if (this.total <= this.maxBytes || k === key) break;
       this.entries.delete(k);
       this.total -= entry.bytes;
+      this.onEvict?.(k, entry.value);
     }
+  }
+
+  /** Remove and return an entry without triggering `onEvict`. */
+  pop(key: K): V | undefined {
+    const entry = this.entries.get(key);
+    if (!entry) return undefined;
+    this.entries.delete(key);
+    this.total -= entry.bytes;
+    return entry.value;
+  }
+
+  keys(): IterableIterator<K> {
+    return this.entries.keys();
   }
 
   get stats(): { entries: number; bytes: number } {

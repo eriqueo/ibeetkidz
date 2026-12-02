@@ -34,9 +34,11 @@ class FakeSoundPort implements SoundPort {
   /** Bars requested of the last captureBars call, with the schedule snapshot
    *  visible at capture time (renderSong must schedule BEFORE capturing). */
   captured: { bars: number; scheduledAtCapture: number } | null = null;
+  captureBarsImpl?: ((bars: number, signal?: AbortSignal) => Promise<Blob>) | undefined;
 
-  async captureBars(bars: number): Promise<Blob> {
+  async captureBars(bars: number, signal?: AbortSignal): Promise<Blob> {
     this.captured = { bars, scheduledAtCapture: this.scheduled.length };
+    if (this.captureBarsImpl) return this.captureBarsImpl(bars, signal);
     return new Blob([], { type: "audio/wav" });
   }
 
@@ -747,6 +749,39 @@ describe("AudioEngine terrain", () => {
 });
 
 describe("endless playback", () => {
+  it("stop clears latched terrain and engine.stop during renderSong aborts export without wedging subsequent play or render", async () => {
+    const sound = new FakeSoundPort();
+    const engine = await booted(sound);
+    const project = oneHitCar();
+    await engine.playRide(project);
+    engine.toggleMode("night", project);
+    const clearsBefore = sound.terrainClears;
+    engine.stop();
+    expect(sound.terrainClears).toBeGreaterThan(clearsBefore);
+    expect(engine.latchedModes.size).toBe(0);
+
+    // Abort an active renderSong via stop(), then immediately start playLoop()
+    // before the aborted promise settles: the old finally must not stop it.
+    let rejectCapture: ((err: unknown) => void) | undefined;
+    sound.captureBarsImpl = (_bars, signal) =>
+      new Promise<Blob>((_resolve, reject) => {
+        rejectCapture = reject;
+        signal?.addEventListener("abort", () => reject(new DOMException("Song export cancelled", "AbortError")), { once: true });
+      });
+    const abortedExport = engine.renderSong(project);
+    await Promise.resolve();
+    engine.stop();
+    await expect(abortedExport).rejects.toMatchObject({ name: "AbortError" });
+    rejectCapture?.(new DOMException("Song export cancelled", "AbortError"));
+
+    // Subsequent playLoop and renderSong recover cleanly.
+    sound.captureBarsImpl = undefined;
+    await engine.playLoop(project);
+    expect(engine.isPlaying).toBe(true);
+    const blob = await engine.renderSong(project);
+    expect(blob.type).toBe("audio/wav");
+  });
+
   it("keeps both Ride and Workshop Loop running without a hidden finite-count API", async () => {
     const sound = new FakeSoundPort();
     const engine = await booted(sound);

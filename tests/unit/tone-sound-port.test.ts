@@ -52,18 +52,22 @@ const h = vi.hoisted(() => {
   // the bake does NOT consult it.
   const repeats: unknown[][] = [];
   const clearedRepeats: number[] = [];
+  let onceId = 900;
   const transport = {
     bpm: { value: 120 },
     state: "stopped",
+    PPQ: 192,
+    timeSignature: 4,
     nextSubdivision: () => 0,
     scheduleRepeat: (...args: unknown[]) => {
       repeats.push(args);
       return repeats.length;
     },
+    scheduleOnce: (_cb: (time: number) => void, _when: string) => ++onceId,
     clear: (id: number) => { clearedRepeats.push(id); },
     cancel: () => {},
-    start: () => {},
-    stop: () => {},
+    start: () => { transport.state = "started"; },
+    stop: () => { transport.state = "stopped"; },
   };
 
   /** Every `destination.chain(...)` stage list installed on the live bus. */
@@ -948,5 +952,112 @@ describe("ToneSoundPort master limiter", () => {
     expect(gain).toBeInstanceOf(h.FakeGain);
     expect(shaper).toBeInstanceOf(h.FakeWaveShaper);
     expect((shaper as InstanceType<typeof h.FakeWaveShaper>).oversample).toBe("4x");
+  });
+});
+
+describe("ToneSoundPort stability, staging, monotonicity, cancel & pruning", () => {
+  afterEach(() => {
+    h.ctx.currentTime = 0;
+  });
+
+  it("enforces strictly increasing start times when late rolled drum callbacks clamp to currentTime", async () => {
+    const port = new ToneSoundPort();
+    await port.resume();
+    await port.loadBuiltins();
+    h.repeats.length = 0;
+    h.starts.length = 0;
+    const kick: Clip = {
+      id: "k1",
+      source: { kind: "builtin", assetId: "kick" },
+      effects: [],
+      color: "#fff",
+      label: "Boom",
+    };
+    port.scheduleStep(kick, 0, 16, { volume: 1, swing: 0, echo: 0, tone: 1 }, 1, 4);
+    const cb = h.repeats.at(-1)?.[0] as (time: number) => void;
+    h.ctx.currentTime = 1.0;
+    cb(0.8);
+    expect(h.starts).toHaveLength(4);
+    for (let i = 1; i < h.starts.length; i++) {
+      expect(h.starts[i]!.time).toBeGreaterThan(h.starts[i - 1]!.time);
+      expect(h.starts[i]!.time).toBeGreaterThanOrEqual(h.ctx.currentTime);
+    }
+  });
+
+  it("keeps >24 MiB multi-clip plans synchronously registered across LRU eviction when staged", async () => {
+    const port = new ToneSoundPort();
+    await port.resume();
+    const internal = port as unknown as {
+      buffers: Map<string, ReturnType<typeof h.makeBuffer>>;
+    };
+    const clips: Clip[] = [0, 1, 2, 3].map((i) => {
+      const id = `big-${i}`;
+      internal.buffers.set(id, h.makeBuffer(1, 2_200_000, h.SR)); // ~8.8 MiB each -> 35.2 MiB total
+      return {
+        id: `c-${id}`,
+        source: { kind: "recording", bufferId: id },
+        effects: [],
+        color: "#fff",
+        label: id,
+      };
+    });
+
+    // Warm clip 0 first so we cover BOTH warm hit and cold misses during staging.
+    await port.prepareClip(clips[0]!);
+    h.repeats.length = 0;
+    port.beginPreparedStage();
+    try {
+      await Promise.all(clips.map((c) => port.prepareClip(c)));
+      for (const c of clips) {
+        port.scheduleStep(c, 0, 16, { volume: 1, swing: 0, echo: 0, tone: 1 });
+      }
+      expect(h.repeats).toHaveLength(4);
+    } finally {
+      port.endPreparedStage();
+    }
+  });
+
+  it("aborts captureBars mid-export cleanly and disposes the master tap", async () => {
+    const port = new ToneSoundPort();
+    await port.resume();
+    const tapDispose = vi.fn();
+    (port as unknown as { openMasterTap: () => Promise<unknown> }).openMasterTap = async () => ({
+      sampleRate: h.SR,
+      start: () => {},
+      stop: () => ({ left: new Float32Array(0), right: new Float32Array(0) }),
+      dispose: tapDispose,
+    });
+    const controller = new AbortController();
+    h.clearedRepeats.length = 0;
+    const capture = port.captureBars(2, controller.signal);
+    await Promise.resolve();
+    controller.abort();
+    await expect(capture).rejects.toMatchObject({ name: "AbortError" });
+    expect(tapDispose).toHaveBeenCalledOnce();
+    expect(h.clearedRepeats.length).toBeGreaterThan(0);
+  });
+
+  it("pruneRecordings frees unreachable takes and derived baked entries while preserving builtins and kept takes", async () => {
+    const port = new ToneSoundPort();
+    await port.resume();
+    await port.loadBuiltins();
+    await port.rehydrate("keep-take", new TestBlob([new Uint8Array(400)]) as unknown as Blob);
+    await port.rehydrate("drop-take", new TestBlob([new Uint8Array(400)]) as unknown as Blob);
+    const dropClip: Clip = {
+      id: "drop-clip",
+      source: { kind: "recording", bufferId: "drop-take" },
+      effects: [{ id: "echo", amount: 0.5 }],
+      color: "#fff",
+      label: "Drop",
+    };
+    await port.prepareClip(dropClip);
+    expect(port.getAudioDiag().caches.baked.entries).toBeGreaterThan(0);
+
+    port.pruneRecordings(new Set(["keep-take"]));
+    expect(port.getRecordingBlob("drop-take")).toBeNull();
+    expect(port.getBufferDuration("drop-take")).toBeNull();
+    expect(port.getRecordingBlob("keep-take")).not.toBeNull();
+    expect(port.getAudioDiag().caches.baked.entries).toBe(0);
+    expect(port.getBufferDuration("builtin:kick")).not.toBeNull();
   });
 });

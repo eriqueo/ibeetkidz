@@ -204,6 +204,8 @@ export const Track: FC = () => {
       v3Ref.current = scene;
       scene.setCars(v3CarsRef.current);
       scene.setTempo(projectRef.current.tempoBpm);
+      scene.setBackwards(engine.isReversed);
+      pushModesToScene();
       for (const toolbar of TRACK_TOOLBAR_IDS) {
         const key = `${toolbar}Visible` as const;
         scene.setToolbarVisible(toolbar, toolbarPreferencesRef.current[key]);
@@ -213,7 +215,7 @@ export const Track: FC = () => {
     sceneRef.current = scene as TrackScene;
     sceneRef.current.setCars(carsRef.current);
     sceneRef.current.setTempo(projectRef.current.tempoBpm);
-  }, []);
+  }, [engine, pushModesToScene]);
 
   useEffect(() => {
     sceneRef.current?.setCars(cars);
@@ -406,10 +408,15 @@ export const Track: FC = () => {
           navigator.canShare?.({ files: [file] }) === true;
         setUi({ kind: "ready", canShare });
       } catch (err) {
-        console.error("send-song render failed", err);
-        setUi({ kind: "error" });
+        if ((err as { name?: string })?.name === "AbortError") {
+          setUi({ kind: "idle" });
+        } else {
+          console.error("send-song render failed", err);
+          setUi({ kind: "error" });
+        }
       } finally {
         rendering = false;
+        reconcileStoppedRideVisuals();
       }
     };
     // Called synchronously from the canvas tap (EventBus emits are sync), so
@@ -441,15 +448,14 @@ export const Track: FC = () => {
     EventBus.on("track-send-save", onSave);
     EventBus.on("track-send-close", onClose);
     return () => {
-      // An offline render cannot be canceled, but its former scene can lose
-      // authority immediately. Late completion is intentionally discarded.
       active = false;
+      if (rendering) engine.stop();
       EventBus.off("track-send", onSendVoid);
       EventBus.off("track-send-share", onShare);
       EventBus.off("track-send-save", onSave);
       EventBus.off("track-send-close", onClose);
     };
-  }, [engine]);
+  }, [engine, reconcileStoppedRideVisuals]);
 
   useEffect(() => {
     let raf = 0;

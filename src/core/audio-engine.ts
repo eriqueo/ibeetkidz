@@ -34,6 +34,7 @@ export class AudioEngine {
   /** Single-entry, disposable cache: replace on commit; discard on stop/export.
    * No history or project objects are retained. */
   private scheduledFingerprint: string | null = null;
+  private renderAbort: AbortController | null = null;
 
   constructor(private readonly sound: SoundPort) {}
 
@@ -170,18 +171,23 @@ export class AudioEngine {
     const plan = playbackPlan(project, mode, this.reversed);
     const fingerprint = playbackFingerprint(plan);
     if (!force && this.playing && fingerprint === this.scheduledFingerprint) return true;
-    await preparePlayback(plan, this.sound);
-    if (gen !== this.reconcileGen) return false;
-    if (mode === "loop") {
-      if (force || !this.playing) this.sound.clearScheduled();
-      this.sound.updateLoopSchedule(plan);
-    } else {
-      this.sound.setTempo(plan.tempoBpm);
-      this.sound.clearScheduled();
-      schedulePlayback(plan, this.sound);
+    this.sound.beginPreparedStage?.();
+    try {
+      await preparePlayback(plan, this.sound);
+      if (gen !== this.reconcileGen) return false;
+      if (mode === "loop") {
+        if (force || !this.playing) this.sound.clearScheduled();
+        this.sound.updateLoopSchedule(plan);
+      } else {
+        this.sound.setTempo(plan.tempoBpm);
+        this.sound.clearScheduled();
+        schedulePlayback(plan, this.sound);
+      }
+      this.scheduledFingerprint = fingerprint;
+      return true;
+    } finally {
+      this.sound.endPreparedStage?.();
     }
-    this.scheduledFingerprint = fingerprint;
-    return true;
   }
 
   /** Track view: stop everything, then loop just one library car (one bar). Used
@@ -193,14 +199,19 @@ export class AudioEngine {
     const gen = ++this.playGen;
     this.reconcileGen++;
     const plan = playbackPlan(project, "loop", this.reversed, part.layers);
-    await preparePlayback(plan, this.sound);
-    if (gen !== this.playGen) return;
-    this.mode = "loop";
-    this.sound.clearScheduled();
-    this.sound.updateLoopSchedule(plan);
-    this.scheduledFingerprint = playbackFingerprint(plan);
-    this.sound.startTransport();
-    this.playing = true;
+    this.sound.beginPreparedStage?.();
+    try {
+      await preparePlayback(plan, this.sound);
+      if (gen !== this.playGen) return;
+      this.mode = "loop";
+      this.sound.clearScheduled();
+      this.sound.updateLoopSchedule(plan);
+      this.scheduledFingerprint = playbackFingerprint(plan);
+      this.sound.startTransport();
+      this.playing = true;
+    } finally {
+      this.sound.endPreparedStage?.();
+    }
   }
 
   /** The Yard's "is this the one?": play one library car ONCE through, then
@@ -244,16 +255,21 @@ export class AudioEngine {
     const superseded = (): boolean =>
       this.playing || play !== this.playGen || reconcile !== this.reconcileGen;
     const plan = playbackPlan(project, mode, this.reversed);
-    await preparePlayback(plan, this.sound);
-    if (superseded()) return;
-    this.sound.setTempo(plan.tempoBpm);
-    this.sound.clearScheduled();
-    for (let i = 0; i < plan.events.length; i += REHEARSE_SLICE) {
-      schedulePlayback({ ...plan, events: plan.events.slice(i, i + REHEARSE_SLICE) }, this.sound);
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    this.sound.beginPreparedStage?.();
+    try {
+      await preparePlayback(plan, this.sound);
       if (superseded()) return;
+      this.sound.setTempo(plan.tempoBpm);
+      this.sound.clearScheduled();
+      for (let i = 0; i < plan.events.length; i += REHEARSE_SLICE) {
+        schedulePlayback({ ...plan, events: plan.events.slice(i, i + REHEARSE_SLICE) }, this.sound);
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        if (superseded()) return;
+      }
+      this.sound.clearScheduled();
+    } finally {
+      this.sound.endPreparedStage?.();
     }
-    this.sound.clearScheduled();
   }
 
   /** Home's Play: loop the active car forever (unchanged single-loop behavior). */
@@ -274,22 +290,41 @@ export class AudioEngine {
     if (!this.started) throw new Error("audio not started");
     const gen = ++this.playGen;
     this.reconcileGen++;
+    this.renderAbort?.abort();
+    const controller = new AbortController();
+    this.renderAbort = controller;
     this.sound.stopTransport();
+    this.sound.clearTerrain();
+    this.latched.clear();
     this.mode = "ride";
     this.scheduledFingerprint = null;
     const plan = playbackPlan(project, "ride", this.reversed);
-    await preparePlayback(plan, this.sound);
-    if (gen !== this.playGen) throw new Error("audio render superseded");
-    this.sound.setTempo(plan.tempoBpm);
-    this.sound.clearScheduled();
-    schedulePlayback(plan, this.sound);
+    this.sound.beginPreparedStage?.();
+    try {
+      await preparePlayback(plan, this.sound);
+      if (gen !== this.playGen || controller.signal.aborted) {
+        throw new DOMException("Song export cancelled", "AbortError");
+      }
+      this.sound.setTempo(plan.tempoBpm);
+      this.sound.clearScheduled();
+      schedulePlayback(plan, this.sound);
+    } finally {
+      this.sound.endPreparedStage?.();
+    }
     this.playing = true;
     try {
-      return await this.sound.captureBars(Math.max(1, liveTrain(project).length));
+      return await this.sound.captureBars(
+        Math.max(1, liveTrain(project).length),
+        controller.signal,
+      );
     } finally {
-      this.playing = false;
-      this.sound.stopTransport();
-      this.sound.clearScheduled();
+      if (this.renderAbort === controller) this.renderAbort = null;
+      if (gen === this.playGen) {
+        this.playing = false;
+        this.sound.stopTransport();
+        this.sound.clearScheduled();
+        this.latched.clear();
+      }
     }
   }
 
@@ -310,7 +345,10 @@ export class AudioEngine {
   stop(): void {
     this.playGen++;
     this.reconcileGen++;
+    this.renderAbort?.abort();
+    this.renderAbort = null;
     this.sound.stopTransport();
+    this.sound.clearTerrain();
     this.playing = false;
     this.scheduledFingerprint = null;
     // Latches are a property of the RIDE; stopping the ride is flat ground.

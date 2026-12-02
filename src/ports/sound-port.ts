@@ -98,6 +98,14 @@ export interface SoundPort {
    *  an upcoming edit without changing the currently sounding transport. */
   prepareClip(clip: Clip, tempoBpm?: number): Promise<void>;
 
+  /** Pin resolved schedule buffers across a preparePlayback → schedulePlayback
+   *  span so an LRU eviction during preparation cannot drop bar-1 registration. */
+  beginPreparedStage?(): void;
+  endPreparedStage?(): void;
+
+  /** Prune recorded takes no longer reachable from live or undoable songs. */
+  pruneRecordings?(retainedBufferIds: ReadonlySet<BufferId>): void;
+
   /** Audition a single melody note now (used when a kid taps a note cell), so
    *  the grid gives instant feedback without waiting for Play. Voiced with the
    *  lane's `instrument` so the preview matches what Play will sound like.
@@ -160,7 +168,7 @@ export interface SoundPort {
    *  Resolves with an `audio/wav` blob of the take; the transport is stopped
    *  when it resolves. This is how "send my song" renders the ride to a file —
    *  the take plays audibly while it records (the train rides once). */
-  captureBars(bars: number): Promise<Blob>;
+  captureBars(bars: number, signal?: AbortSignal): Promise<Blob>;
 
   setTempo(bpm: number): void;
   startTransport(): void;
