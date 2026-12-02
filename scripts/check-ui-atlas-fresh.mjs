@@ -47,7 +47,7 @@ export async function compareAtlasDirectories(generatedDir, committedDir) {
   }
 }
 
-export async function checkUiAtlas({
+async function checkUiAtlas({
   builder = "scripts/build_ui_atlas.py",
   committedDir = "public/assets/spritesheets",
 } = {}) {

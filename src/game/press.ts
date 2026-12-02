@@ -8,8 +8,6 @@
 // a brief fill-flash for feedback instead.
 import type Phaser from "phaser";
 
-type PressTarget = Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform;
-
 const FALLBACK_POINTER = {} as Phaser.Input.Pointer;
 
 /**
@@ -41,21 +39,4 @@ export function bindRelease(
     if (!pointer.wasCanceled) onPress();
   });
   return cancel;
-}
-
-export function pressPop(obj: PressTarget): void {
-  let baseY = 0;
-  let baseScale = 1;
-  obj.on("pointerdown", () => {
-    baseY = obj.y;
-    baseScale = obj.scaleX;
-    obj.setScale(baseScale * 0.92);
-    obj.setY(baseY + 2);
-  });
-  const restore = (): void => {
-    obj.setScale(baseScale);
-    obj.setY(baseY);
-  };
-  obj.on("pointerup", restore);
-  obj.on("pointerout", restore);
 }

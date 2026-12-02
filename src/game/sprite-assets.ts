@@ -132,13 +132,3 @@ export function registerAnimations(scene: Phaser.Scene): void {
     });
   }
 }
-
-/**
- * Utility: spawn a one-shot smoke puff at (x, y) and auto-destroy when done.
- */
-export function spawnSmoke(scene: Phaser.Scene, x: number, y: number, scale = 0.5): void {
-  const puff = scene.add.sprite(x, y, "smoke", "smoke-1");
-  puff.setScale(scale);
-  puff.play("smoke");
-  puff.on(Phaser.Animations.Events.ANIMATION_COMPLETE, () => puff.destroy());
-}

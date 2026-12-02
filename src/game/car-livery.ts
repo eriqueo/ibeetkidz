@@ -27,7 +27,6 @@
 import Phaser from "phaser";
 import type { LaneGroup } from "../core/lane-color.ts";
 import { UI_ATLAS_KEY, UI_SPRITES, placeUiSprite } from "./ui-sprites.ts";
-import type { CarContentBox } from "./car-geometry.ts";
 import {
   CHIP_EDGE,
   CHIP_EDGE_CSS,
@@ -126,77 +125,6 @@ export function drawGlyph(
       g.lineStyle(r * 0.62, fill, 1).strokeCircle(cx, cy, r * 0.68);
       return;
   }
-}
-
-/**
- * Paint the livery panel on a car body's flank and put its load on the roof.
- *
- * `content` is the body's opaque box (`CAR_CONTENT_E`) in normalized frame
- * units, and everything is positioned against THAT rather than the 128 px atlas
- * cell — a flatcar's deck is 71 px tall and sits 28 px down the cell, so a load
- * placed against the cell would float above it and a panel would land on its
- * wheels.
- *
- * Both objects are added to the car's own container, so they ride with it: they
- * scale when the car scales, travel with the crane tween, and are destroyed
- * with it.
- *
- * Returns the objects it added, in draw order.
- */
-export function decorateCar(
-  scene: Phaser.Scene,
-  content: CarContentBox,
-  frameSize: number,
-  liveryIndex: number,
-  cargo: LaneGroup | null,
-  carNumber?: number,
-): Phaser.GameObjects.GameObject[] {
-  const [x0, y0, x1, y1] = content;
-  // Body box in container coords. `alignCarBody` puts the content's horizontal
-  // centre at x = 0 and its BOTTOM edge — the wheels — at y = 0, so the body
-  // occupies (-w/2 … w/2) × (-h … 0) whatever the car type is.
-  const w = (x1 - x0) * frameSize;
-  const h = (y1 - y0) * frameSize;
-  const out: Phaser.GameObjects.GameObject[] = [];
-
-  // ── the load, riding on the roof ────────────────────────────────────────
-  // Placed first so the livery panel wins any overlap: the panel is the channel
-  // that must never be ambiguous.
-  if (cargo) {
-    const def = UI_SPRITES[LANE_GROUP_SPRITE[cargo]];
-    if (def) {
-      const size = h * 0.62;
-      const img = scene.add.image(0, 0, UI_ATLAS_KEY, def.states[def.base] ?? def.base);
-      // Sits ON the roof, sunk far enough into it to read as CARRIED rather
-      // than as floating chrome — and far enough that its top stays inside the
-      // siding pitch, clear of the name chip hanging off the car above.
-      placeUiSprite(img, def, { x: 0, y: -h + size * 0.42, width: size, height: size });
-      out.push(img);
-    }
-  }
-
-  // ── the livery panel, painted on the flank ──────────────────────────────
-  const color = colorFor(liveryIndex);
-  // Widened from 0.44 to make room for the number alongside the glyph.
-  const panelW = Math.max(6, w * 0.56);
-  const panelH = Math.max(6, h * 0.36);
-  const panelY = -h * 0.58; // upper-middle of the body, clear of the wheels
-  const rad = Math.min(panelW, panelH) * 0.22;
-  const edge = Math.max(1, panelH * 0.09);
-  const g = scene.add.graphics();
-  g.fillStyle(CHIP_EDGE, 1)
-    .fillRoundedRect(-panelW / 2 - edge, panelY - panelH / 2 - edge, panelW + edge * 2, panelH + edge * 2, rad + edge)
-    .fillStyle(hexToInt(color), 1)
-    .fillRoundedRect(-panelW / 2, panelY - panelH / 2, panelW, panelH, rad);
-  const hasNum = typeof carNumber === "number";
-  const glyphX = hasNum ? -panelW * 0.26 : 0;
-  drawGlyph(g, glyphFor(liveryIndex), glyphX, panelY, panelH * 0.3, inkOn(color));
-  out.push(g);
-  if (hasNum) {
-    out.push(addCarNumber(scene, carNumber, panelW * 0.2, panelY, panelH, inkOnCss(color)));
-  }
-
-  return out;
 }
 
 /**

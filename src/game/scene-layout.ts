@@ -3,7 +3,12 @@
 // image, eyeballed from the art. These are PLACEHOLDER coordinates — they need
 // a visual tuning pass against the running app; keep them here so tuning is a
 // one-file edit shared by both the Phaser scene and the React overlay.
-import type { NormRegion } from "../app/use-overlay-rect.ts";
+export interface NormRegion {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 import { MAX_LAYERS } from "../core/types.ts";
 import { gameConfig } from "./game-config.ts";
 import type { SliderRail } from "./speed-slider.ts";
@@ -262,11 +267,9 @@ export const TRACK_TOOLBAR_TOGGLES: Readonly<Record<TrackToolbarId, PlacedRect>>
 // from the 2026-07-02 repainted base plate (rail rows: oval top 0.289,
 // assembly straight 0.361, oval bottom 0.473, sidings from 0.517).
 export const YARD_LAYOUT_V2 = {
-  palette: { x: 0.03, y: 0.47, w: 0.55, h: 0.40 } satisfies NormRegion,
   get assemblyLine(): NormRegion {
     return { x: ky.assemblyX, y: ky.assemblyY, w: ky.assemblyW, h: ky.assemblyH };
   },
-  crane: { x: 0.50, y: 0.35, w: 0.40, h: 0.40 } satisfies NormRegion,
 };
 
 /**

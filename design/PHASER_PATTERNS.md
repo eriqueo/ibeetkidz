@@ -196,10 +196,10 @@ Everything here is inheritance or free functions:
 - `src/game/tool-panels.ts:151` — `BaseToolPanel extends
   Phaser.GameObjects.Container`, three abstract hooks at `:194-196`, six
   subclasses at `:200, 254, 447, 567, 624, 733`.
-- Nearest thing to a component: `src/game/press.ts:13` `pressPop(obj)` and
-  `src/game/car-livery.ts:117,180` `decorateCar` / `decorateMovingCar`. These
-  attach behaviour and children to an object — but register nothing, so they
-  cannot be looked up, queried, swapped or removed.
+- Nearest thing to a component: `src/game/press.ts:20` `bindRelease(hit, onPress, feedback)`
+  and `src/game/car-livery.ts:145` `decorateMovingCar`. `bindRelease` was extracted
+  after measuring 11 copy-pasted press handlers across scenes; `decorateMovingCar`
+  attaches identity children inside a container without registering lookups.
 
 **The cost, measured.** The armed-press rule (arm on your own `pointerdown`, fire
 only an armed release, disarm on `pointerout`) is hand-copied at **11 sites**:

@@ -63,7 +63,7 @@ export default defineConfig(({ mode }) => {
           // imported script performs that migration once, then leaves every
           // later release on the explicit-load handshake.
           importScripts: ["pwa-handshake-migration.js"],
-          // Full-color, lossless UI atlas pages reach 14.34 MiB. Keep them in
+          // Full-color, lossless UI atlas pages reach 14.65 MiB. Keep them in
           // the offline install; check:pwa rejects missing runtime assets.
           maximumFileSizeToCacheInBytes: 16 * 1024 * 1024,
           // Only a URL that carries Vite's content hash may skip a revision.

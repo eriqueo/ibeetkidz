@@ -110,7 +110,7 @@ iOS silent switch and self-heals the AudioContext after interruptions (call /
 lock / background). Audio is gesture-gated: nothing touches the AudioContext
 before the boot button.
 
-The deployed cleanup release is `8fad32f` (GitHub Actions run `33466226635`).
+The prior baseline release is `fb713a5` (GitHub Actions run `46932535007`).
 Its legal notices, both build variants, PWA manifests, offline precache, and
 generated UI/train atlases passed their release checks. `BASELINE.md` owns the
 measured local gate and payload inventory; Git and the current workflow run

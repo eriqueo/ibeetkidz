@@ -1,8 +1,7 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { emptyProject, makeLayer, reduce, serialize } from "../../src/core/project-state.ts";
 import { tapMapLandmark } from "./map-landmark.ts";
-// @ts-expect-error -- Playwright exposes this pinned decoder without .d.ts
-import { PNG } from "playwright-core/lib/utilsBundle";
+import { PNG } from "pngjs";
 
 const VIEWPORT = { width: 2560, height: 1440 };
 const PROJECTS_KEY = "ibeetkidz:projects";
@@ -69,9 +68,10 @@ async function screenshot(page: Page, testInfo: TestInfo, name: string): Promise
   await expect.poll(async () => {
     bytes = await canvas.screenshot({ path: file, animations: "allow" });
     const image = PNG.sync.read(bytes);
+    const view = new DataView(image.data.buffer, image.data.byteOffset, image.data.byteLength);
     const colors = new Set<number>();
-    for (let offset = 0; offset < image.data.length; offset += 4096) {
-      colors.add(image.data.readUInt32BE(offset));
+    for (let offset = 0; offset + 4 <= image.data.length; offset += 4096) {
+      colors.add(view.getUint32(offset));
       if (colors.size >= 32) return true;
     }
     return false;

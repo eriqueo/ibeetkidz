@@ -402,9 +402,9 @@ export interface LegacyRawProject extends LegacyFields {
  *  failing the whole array. One junk train slot must not cost a kid the other
  *  eleven — and it is a strict improvement on the status quo, where a `null`
  *  entry in `parts` reached `normalizePart` and threw. */
-function tolerantArray<S extends z.ZodTypeAny>(
+function tolerantArray<S extends z.ZodType>(
   element: S,
-): z.ZodType<z.output<S>[], z.ZodTypeDef, unknown> {
+): z.ZodType<z.output<S>[]> {
   return z.array(z.unknown()).transform((raw) => {
     const out: z.output<S>[] = [];
     for (const value of raw) {
@@ -537,7 +537,7 @@ function zodFailure<T>(error: z.ZodError): ParseResult<T> {
   const issue = error.issues[0];
   return fail(
     "unreadable",
-    issue ? issue.path.join(".") : "",
+    issue ? issue.path.map(String).join(".") : "",
     issue ? issue.message : "failed validation",
   );
 }

@@ -25,7 +25,7 @@ export async function compareTrainAtlas(generatedDir, committedDir) {
   }
 }
 
-export async function checkTrainAtlas({
+async function checkTrainAtlas({
   builder = "scripts/build_train_atlas.py",
   committedDir = "public/assets/spritesheets",
 } = {}) {

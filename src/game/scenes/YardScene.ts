@@ -28,16 +28,6 @@ import {
   namePlateBox,
   type SlotRect,
 } from "../yard-geometry.ts";
-export {
-  paletteSlot,
-  trainSlot,
-  trainStep,
-  carFitScale,
-  namePlateBox,
-  TALLEST_CAR_BODY,
-  PALETTE_DIR,
-  type SlotRect,
-} from "../yard-geometry.ts";
 import { parseTiledLayer, type TiledSpawn } from "../TiledParser.ts";
 import { loadUiSprites } from "../ui-sprites.ts";
 import { spawnUiLayer, relayoutUiLayer, type UiElement } from "../ui-scene.ts";

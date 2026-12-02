@@ -29,12 +29,13 @@ current measurements; earlier release baselines remain in Git history. The
 
 Decoded bytes are width × height × four, including atlas padding. They are not
 measured total GPU allocation. Framebuffers, drivers and other textures add cost.
-All 114 frames retain source resolution and visible post-wash RGBA pixels.
+All 123 frames retain source resolution and visible post-wash RGBA pixels.
 Transparent padding is trimmed without changing logical sprite bounds. The
-135.55 MiB decoded footprint is 41.6% below the original; its policy ceiling is
-160 MiB. Rich controls and removing lossy palette quantization increase download
-size. The largest page is 14.34 MiB; the offline per-file ceiling is 16 MiB and
-the build checks that every runtime asset enters the precache.
+124.75 MiB decoded footprint is 48.7% below the original; its policy ceiling is
+128 MiB (`scripts/ui-atlas-policy.json`). Rich controls and removing lossy
+palette quantization increase download size. The largest page is 14.65 MiB; the
+offline per-file ceiling is 16 MiB and the build checks that every runtime asset
+enters the precache.
 
 The intermediate fixed-720p/half-size-art repair used 75.96 MiB, but Eric rejected
 its visual quality. It is not the accepted baseline. The current source-hash gate
