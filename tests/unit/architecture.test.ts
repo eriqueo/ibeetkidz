@@ -21,6 +21,7 @@
 
 import { describe, expect, it } from "vitest";
 import { INSTRUMENTS } from "../../src/core/instruments.ts";
+import { forbidEditorModules, isEditorModuleId } from "../../vite-plugins/forbid-editor-modules.ts";
 import packageText from "../../package.json?raw";
 
 const RAW = import.meta.glob("../../src/**/*.{ts,tsx}", {
@@ -293,5 +294,33 @@ describe("architecture guards (source text over src/**)", () => {
     const files = SOURCES.filter(([p]) => p.startsWith("src/editor/")).map(([p]) => p);
     expect(files).toContain("src/editor/boot.ts");
     expect(files.length).toBeGreaterThan(3);
+  });
+
+  it("flags any src/editor module in Rollup chunks regardless of string markers", () => {
+    expect(isEditorModuleId("/repo/src/editor/inverse.ts")).toBe(true);
+    expect(isEditorModuleId("C:\\repo\\src\\editor\\tiled-mutate.ts?v=1")).toBe(true);
+    expect(isEditorModuleId("/repo/src/game/Scene.ts")).toBe(false);
+
+    const plugin = forbidEditorModules();
+    const errs: string[] = [];
+    const ctx = { error: (msg: string) => errs.push(msg) };
+    const gen = plugin.generateBundle as (
+      this: typeof ctx,
+      opts: unknown,
+      bundle: Record<string, unknown>,
+    ) => void;
+    gen.call(ctx, {}, {
+      "assets/index.js": {
+        type: "chunk",
+        fileName: "assets/index.js",
+        modules: {
+          "/repo/src/app/context.tsx": {},
+          "/repo/src/editor/inverse.ts": {},
+        },
+      },
+    });
+    expect(errs).toEqual([
+      'Production chunk "assets/index.js" bundled editor module: /repo/src/editor/inverse.ts',
+    ]);
   });
 });

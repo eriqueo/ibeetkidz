@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import protocol from "../../src/pwa-update-protocol.json";
 import {
+  createBrowserPwaUpdatePort,
   prepareWaitingPwaUpdate,
   type PwaUpdatePort,
   type WaitingWorker,
@@ -221,5 +222,82 @@ describe("safe PWA update preparation", () => {
     await expect(prepareWaitingPwaUpdate(h.port, 5_000, LOADED_RELEASE)).resolves.toBe("boot-current");
     expect(h.reload).not.toHaveBeenCalled();
     expect(h.stopped).toEqual({ controller: 1, timeout: 1 });
+  });
+
+  it("boots immediately without waiting 5s when the waiting worker defers activation", async () => {
+    const h = harness({ postMessage: vi.fn() });
+    const stopRequest = vi.fn();
+    h.port.requestWaitingActivation = () => ({
+      result: Promise.resolve("deferred"),
+      stop: stopRequest,
+    });
+
+    await expect(prepareWaitingPwaUpdate(h.port, 5_000, LOADED_RELEASE)).resolves.toBe("boot-current");
+    expect(stopRequest).toHaveBeenCalledOnce();
+    expect(h.reload).not.toHaveBeenCalled();
+    expect(h.stopped).toEqual({ controller: 1, timeout: 1 });
+  });
+});
+
+describe("browser PWA update port timeouts", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("fast-fails silent pre-handshake release probes at 250ms and resolves deferred ACKs", async () => {
+    vi.useFakeTimers();
+    const port1Close = vi.fn();
+    const port2Close = vi.fn();
+    const createdChannels: Array<{
+      port1: { onmessage: ((event: MessageEvent<unknown>) => void) | null; close: () => void };
+      port2: { close: () => void };
+    }> = [];
+    class FakeMessageChannel {
+      port1 = { onmessage: null as ((event: MessageEvent<unknown>) => void) | null, close: port1Close };
+      port2 = { close: port2Close };
+      constructor() {
+        createdChannels.push(this);
+      }
+    }
+    vi.stubGlobal("MessageChannel", FakeMessageChannel);
+    const controller = { postMessage: vi.fn() };
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: {
+        controller,
+        register: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+
+    const port = createBrowserPwaUpdatePort("/");
+    expect(port).not.toBeNull();
+
+    const probe = port!.probeControllingRelease();
+    let settled: string | null | undefined = "pending";
+    void probe.result.then((v) => {
+      settled = v;
+    });
+    await vi.advanceTimersByTimeAsync(249);
+    expect(settled).toBe("pending");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toBeNull();
+
+    const waiting = { postMessage: vi.fn() };
+    const req = port!.requestWaitingActivation!(waiting);
+    expect(waiting.postMessage).toHaveBeenCalledWith(
+      { type: protocol.messageType },
+      [createdChannels[1]?.port2],
+    );
+    createdChannels[1]?.port1.onmessage?.({
+      data: { type: protocol.activationResultType, status: "deferred" },
+    } as MessageEvent<unknown>);
+    await expect(req.result).resolves.toBe("deferred");
+    req.stop();
+    expect(port1Close).toHaveBeenCalled();
+    expect(port2Close).toHaveBeenCalled();
   });
 });

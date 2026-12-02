@@ -60,12 +60,6 @@ test("legacy migration and later staged updates avoid mixed releases", async ({ 
   )?.[1];
   expect(markerCache, "migration script must declare its marker cache").toBeTruthy();
   expect(pendingPath, "migration script must declare its pending request").toBeTruthy();
-  await page.evaluate(async ({ cacheName, requestPath }) => {
-    const registration = await navigator.serviceWorker.getRegistration();
-    if (!registration) throw new Error("fixture page has no service worker registration");
-    const marker = await caches.open(cacheName);
-    await marker.put(new URL(requestPath, registration.scope), new Response("pending"));
-  }, { cacheName: markerCache!, requestPath: pendingPath! });
   await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.getRegistration();
     if (!registration) throw new Error("fixture page has no service worker registration");

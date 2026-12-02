@@ -1,7 +1,7 @@
 import protocol from "./pwa-update-protocol.json";
 
 export interface WaitingWorker {
-  postMessage(message: { readonly type: string }): void;
+  postMessage(message: { readonly type: string }, transfer?: Transferable[]): void;
 }
 
 export interface ActiveWorker {
@@ -18,10 +18,18 @@ export interface ActiveReleaseProbe {
   stop(): void;
 }
 
+export type WaitingActivationStatus = "activated" | "deferred" | "rejected";
+
+export interface WaitingActivationRequest {
+  readonly result: Promise<WaitingActivationStatus>;
+  stop(): void;
+}
+
 export interface PwaUpdatePort {
   readonly controlledAtLoad: boolean;
   register(): Promise<PwaRegistration>;
   probeControllingRelease(): ActiveReleaseProbe;
+  requestWaitingActivation?(waiting: WaitingWorker): WaitingActivationRequest;
   onControllerChange(listener: () => void): () => void;
   onTimeout(timeoutMs: number, listener: () => void): () => void;
   reload(): void;
@@ -137,20 +145,42 @@ export async function prepareWaitingPwaUpdate(
     return "boot-current";
   }
 
-  try {
-    waiting.postMessage({ type: protocol.messageType });
-  } catch {
-    stopControllerChange();
-    stopTimeout();
-    return "boot-current";
+  const activationRequest = port.requestWaitingActivation?.(waiting);
+  let earlyBoot: Promise<"deferred" | "rejected">;
+  if (activationRequest) {
+    earlyBoot = activationRequest.result.then(
+      (status): Promise<"deferred" | "rejected"> =>
+        status === "deferred" || status === "rejected"
+          ? Promise.resolve(status)
+          : new Promise(() => undefined),
+      (): Promise<"deferred" | "rejected"> => Promise.resolve("rejected"),
+    );
+  } else {
+    earlyBoot = new Promise(() => undefined);
+    try {
+      waiting.postMessage({ type: protocol.messageType });
+    } catch {
+      stopControllerChange();
+      stopTimeout();
+      return "boot-current";
+    }
   }
 
-  const result = await Promise.race([activation, deadline]);
+  const result = await Promise.race([activation, deadline, earlyBoot]);
+  activationRequest?.stop();
   stopTimeout();
   if (result === "timed-out") {
     // Covers the narrow ordering where both promises settled before this
     // continuation ran but the deadline won Promise.race.
     if (controllerChanged) reloadOnce();
+    return "boot-current";
+  }
+  if (result === "deferred" || result === "rejected") {
+    if (controllerChanged) {
+      reloadOnce();
+      return "reload-requested";
+    }
+    stopControllerChange();
     return "boot-current";
   }
 
@@ -159,6 +189,9 @@ export async function prepareWaitingPwaUpdate(
   reloadOnce();
   return "reload-requested";
 }
+
+const RELEASE_PROBE_TIMEOUT_MS = 250;
+const ACTIVATION_ACK_TIMEOUT_MS = 2_000;
 
 export function createBrowserPwaUpdatePort(baseUrl: string): PwaUpdatePort | null {
   if (!("serviceWorker" in navigator)) return null;
@@ -173,11 +206,17 @@ export function createBrowserPwaUpdatePort(baseUrl: string): PwaUpdatePort | nul
       const controller = navigator.serviceWorker.controller;
       const channel = new MessageChannel();
       let stopped = false;
+      let fallbackTimer: number | undefined;
       const result = new Promise<string | null>((resolve) => {
-        channel.port1.onmessage = (event: MessageEvent<unknown>) => {
+        const finish = (value: string | null) => {
           if (stopped) return;
+          stopped = true;
+          if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer);
+          resolve(value);
+        };
+        channel.port1.onmessage = (event: MessageEvent<unknown>) => {
           const response = event.data;
-          resolve(
+          finish(
             typeof response === "object"
               && response !== null
               && "type" in response
@@ -188,20 +227,67 @@ export function createBrowserPwaUpdatePort(baseUrl: string): PwaUpdatePort | nul
               : null,
           );
         };
+        if (!controller) {
+          finish(null);
+          return;
+        }
+        // Fail fast when a legacy pre-handshake controller ignores GET_RELEASE_ID.
+        fallbackTimer = window.setTimeout(() => finish(null), RELEASE_PROBE_TIMEOUT_MS);
         try {
-          controller?.postMessage(
+          controller.postMessage(
             { type: protocol.releaseRequestType },
             [channel.port2],
           );
-          if (!controller) resolve(null);
         } catch {
-          resolve(null);
+          finish(null);
         }
       });
       return {
         result,
         stop: () => {
           stopped = true;
+          if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer);
+          channel.port1.close();
+          channel.port2.close();
+        },
+      };
+    },
+    requestWaitingActivation: (waiting) => {
+      const channel = new MessageChannel();
+      let stopped = false;
+      let fallbackTimer: number | undefined;
+      const result = new Promise<WaitingActivationStatus>((resolve) => {
+        const finish = (status: WaitingActivationStatus) => {
+          if (stopped) return;
+          stopped = true;
+          if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer);
+          resolve(status);
+        };
+        channel.port1.onmessage = (event: MessageEvent<unknown>) => {
+          const response = event.data;
+          if (
+            typeof response === "object"
+            && response !== null
+            && "type" in response
+            && response.type === protocol.activationResultType
+            && "status" in response
+            && (response.status === "activated" || response.status === "deferred")
+          ) {
+            finish(response.status);
+          }
+        };
+        fallbackTimer = window.setTimeout(() => finish("activated"), ACTIVATION_ACK_TIMEOUT_MS);
+        try {
+          waiting.postMessage({ type: protocol.messageType }, [channel.port2]);
+        } catch {
+          finish("rejected");
+        }
+      });
+      return {
+        result,
+        stop: () => {
+          stopped = true;
+          if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer);
           channel.port1.close();
           channel.port2.close();
         },

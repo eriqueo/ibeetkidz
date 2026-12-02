@@ -34,6 +34,7 @@ export function pwaRuntimeAssets(): Plugin {
       const source = readFileSync(templatePath, "utf8")
         .replaceAll("__PWA_RELEASE_ENTRY__", releaseEntry)
         .replaceAll("__PWA_MESSAGE_TYPE__", protocol.messageType)
+        .replaceAll("__PWA_ACTIVATION_RESULT_TYPE__", protocol.activationResultType)
         .replaceAll("__PWA_RELEASE_REQUEST_TYPE__", protocol.releaseRequestType)
         .replaceAll("__PWA_RELEASE_RESPONSE_TYPE__", protocol.releaseResponseType)
         .replaceAll("__PWA_MARKER_CACHE__", protocol.markerCache)

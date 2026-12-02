@@ -26,10 +26,16 @@ self.addEventListener("message", (event) => {
   }
   if (event.data?.type !== "__PWA_MESSAGE_TYPE__") return;
   event.stopImmediatePropagation();
+  const replyPort = event.ports?.[0];
   event.waitUntil((async () => {
     const clients = await self.clients.matchAll({ includeUncontrolled: true, type: "window" });
     const scopedClients = clients.filter((client) => client.url.startsWith(self.registration.scope));
-    if (scopedClients.length <= 1) await self.skipWaiting();
+    if (scopedClients.length <= 1) {
+      await self.skipWaiting();
+      replyPort?.postMessage({ type: "__PWA_ACTIVATION_RESULT_TYPE__", status: "activated" });
+    } else {
+      replyPort?.postMessage({ type: "__PWA_ACTIVATION_RESULT_TYPE__", status: "deferred" });
+    }
   })());
 });
 

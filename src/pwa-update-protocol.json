@@ -1,5 +1,6 @@
 {
   "messageType": "SKIP_WAITING",
+  "activationResultType": "SKIP_WAITING_RESULT",
   "controllerChangeEvent": "controllerchange",
   "releaseRequestType": "GET_RELEASE_ID",
   "releaseResponseType": "RELEASE_ID",

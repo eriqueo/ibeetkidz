@@ -4,6 +4,7 @@ import { VitePWA } from "vite-plugin-pwa";
 import { fileURLToPath, URL } from "node:url";
 import { ibkMapWriter } from "./vite-plugins/ibk-map-writer.ts";
 import { devCompression } from "./vite-plugins/dev-compression.ts";
+import { forbidEditorModules } from "./vite-plugins/forbid-editor-modules.ts";
 import { pwaRuntimeAssets } from "./vite-plugins/pwa-runtime-assets.ts";
 import { runtimeArtwork } from "./vite-plugins/runtime-artwork.ts";
 
@@ -23,6 +24,7 @@ export default defineConfig(({ mode }) => {
       devCompression(),
       react(),
       ibkMapWriter(),
+      forbidEditorModules(),
       pwaRuntimeAssets(),
       VitePWA({
         // A generated manifest keeps the service worker's revision list tied to
