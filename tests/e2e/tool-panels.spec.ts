@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   screenshotNamedPhaserObject,
   namedPhaserPoint,
+  tapMelodyCell,
   tapNamedPhaserObject,
 } from "./phaser-pixels.ts";
 
@@ -159,6 +160,34 @@ test("Melody Editor: notes, the ×2 roll, and the deck knobs all reach the lane"
   expect(crashes, crashes.join(" | ")).toEqual([]);
 });
 
+test("Melody offers a way forward when the car is full", async ({ page }) => {
+  await openWorkshop(page);
+  for (const sound of ["clap", "tom", "cowbell"]) {
+    await emit(page, "tool-pads-play", `builtin:${sound}`);
+  }
+  const before = await getProject(page);
+  expect(await layers(page)).toHaveLength(6);
+
+  await tapNamedPhaserObject(page, "workshop-control:inst-guitar");
+  await expect.poll(() => activeTool(page)).toBeNull();
+  await expect(page.getByRole("status").filter({ hasText: "This car is full" })).toBeVisible();
+  expect((await getProject(page)).clips).toEqual(before.clips);
+
+  await emit(page, "workshop-layer-delete", "beat-cowbell");
+  await tapNamedPhaserObject(page, "workshop-control:inst-guitar");
+  await expect.poll(() => activeTool(page)).toBe("melody-editor");
+  const melody = (await layers(page)).find((layer) => layer.station === "guitar");
+  expect(melody?.notes[0]).toEqual([{ row: 0, length: 1 }]);
+
+  await tapMelodyCell(page, 1, 2);
+  await expect.poll(async () => (await layers(page)).find((layer) => layer.id === melody.id)?.notes[2]).toHaveLength(1);
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => (await layers(page)).find((layer) => layer.id === melody.id)?.notes[2]).toEqual([]);
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => activeTool(page)).toBeNull();
+  expect((await getProject(page)).clips[melody.clipId]).toBeUndefined();
+});
+
 test("every instrument character's panel opens and closes cleanly", async ({ page }) => {
   // The eight characters were wired two sessions ago; this walks all of the
   // tool-opening ones in sequence, which is the state machine most likely to
@@ -216,7 +245,8 @@ for (const viewport of [
     ] as const;
 
     for (const tool of tools) {
-      await emit(page, "workshop-open-tool", tool);
+      if (tool === "melody-editor") await tapNamedPhaserObject(page, "workshop-control:inst-guitar");
+      else await emit(page, "workshop-open-tool", tool);
       await expect.poll(() => activeTool(page)).toBe(tool);
       const shell = await page.evaluate((toolId) => {
         const scene = (window as any).__ibeetkidz_test__.getScene();

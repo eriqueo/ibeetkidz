@@ -174,7 +174,8 @@ test.describe("touch targets on a landscape iPad", () => {
     // Every tool panel, the drum machine with the starter beat's three lanes in
     // it. Card C8 made the drum and melody steps finger-sized.
     for (const tool of ["record-voicefx", "voice-keys", "sound-pads", "beat-grid", "theremin-xy", "melody-editor"]) {
-      await page.evaluate((t) => (window as any).__ibeetkidz_test__.emit("workshop-open-tool", t), tool);
+      if (tool === "melody-editor") await tapNamedPhaserObject(page, "workshop-control:inst-guitar");
+      else await page.evaluate((t) => window.__ibeetkidz_test__!.emit("workshop-open-tool", t), tool);
       await expect.poll(() => page.evaluate(() =>
         (window as any).__ibeetkidz_test__.getScene().activeToolId)).toBe(tool);
       await page.waitForTimeout(300);

@@ -33,6 +33,30 @@ export const VIEW_OVERLAY: CSSProperties = {
   pointerEvents: "none",
 };
 
+/** Non-interactive feedback above a painted scene. */
+export function SceneNotice({ children }: { children: string }) {
+  return (
+    <div role="status" style={{
+      position: "absolute",
+      left: "50%",
+      bottom: "8%",
+      transform: "translateX(-50%)",
+      zIndex: 30,
+      padding: "10px 16px",
+      background: "rgba(0,0,0,0.82)",
+      border: "2px solid #ffd166",
+      borderRadius: 8,
+      color: "#ffd166",
+      font: "400 10px/1.6 var(--font-display)",
+      letterSpacing: "1px",
+      textAlign: "center",
+      pointerEvents: "none",
+    }}>
+      {children}
+    </div>
+  );
+}
+
 interface PhaserSceneProps {
   /** The scene class this view wants running. Module-level constant, please. */
   scene: SceneClass;

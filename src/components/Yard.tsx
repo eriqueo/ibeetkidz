@@ -1,6 +1,6 @@
 import { FC, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useApp, useProject } from "../app/context.tsx";
-import { PhaserScene, VIEW_OVERLAY } from "./PhaserScene.tsx";
+import { PhaserScene, SceneNotice, VIEW_OVERLAY } from "./PhaserScene.tsx";
 import { YardScene, type YardCar, type YardTrainCar } from "../game/scenes/YardScene.ts";
 import { liveTrain } from "../core/project-state.ts";
 import { carCargo, carLiveries } from "../core/car-identity.ts";
@@ -219,26 +219,7 @@ export const Yard: FC = () => {
       <PhaserScene scene={YardScene} onSceneReady={handleSceneReady} />
 
       {/* "Build a train first" toast (same treatment as the Map's Track guard) */}
-      {toast && (
-        <div style={{
-          position: "absolute",
-          left: "50%",
-          bottom: "8%",
-          transform: "translateX(-50%)",
-          zIndex: 30,
-          padding: "10px 16px",
-          background: "rgba(0,0,0,0.82)",
-          border: "2px solid #ffd166",
-          borderRadius: 8,
-          color: "#ffd166",
-          font: "400 10px/1.6 var(--font-label, 'Press Start 2P')",
-          letterSpacing: "1px",
-          textAlign: "center",
-          pointerEvents: "none",
-        }}>
-          {toast}
-        </div>
-      )}
+      {toast && <SceneNotice>{toast}</SceneNotice>}
     </div>
   );
 };

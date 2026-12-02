@@ -2,7 +2,7 @@ import { FC, useEffect, useRef, useState } from "react";
 import { useApp, useProject } from "../app/context.tsx";
 import { liveTrain } from "../core/project-state.ts";
 import type { AppView } from "../core/types.ts";
-import { PhaserScene, VIEW_OVERLAY } from "./PhaserScene.tsx";
+import { PhaserScene, SceneNotice, VIEW_OVERLAY } from "./PhaserScene.tsx";
 import { MapScene } from "../game/scenes/MapScene.ts";
 import { EventBus } from "../game/EventBus.ts";
 
@@ -38,26 +38,7 @@ export const Map: FC = () => {
       <PhaserScene scene={MapScene} />
 
       {/* "Build a train first" toast */}
-      {toast && (
-        <div style={{
-          position: "absolute",
-          left: "50%",
-          bottom: "8%",
-          transform: "translateX(-50%)",
-          zIndex: 30,
-          padding: "10px 16px",
-          background: "rgba(0,0,0,0.82)",
-          border: "2px solid #ffd166",
-          borderRadius: 8,
-          color: "#ffd166",
-          font: "400 10px/1.6 var(--font-label, 'Press Start 2P')",
-          letterSpacing: "1px",
-          textAlign: "center",
-          pointerEvents: "none",
-        }}>
-          {toast}
-        </div>
-      )}
+      {toast && <SceneNotice>{toast}</SceneNotice>}
     </div>
   );
 };

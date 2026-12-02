@@ -23,7 +23,7 @@ import { laneSprite, riderSprite, stationLabel, stationVoice } from "../game/ins
 import { laneColor, laneGroup } from "../core/lane-color.ts";
 import { carLiveries } from "../core/car-identity.ts";
 import { BUILTIN_SOUNDS, getBuiltin, isOffered, type BuiltinSound } from "../core/sound-catalog.ts";
-import { PhaserScene, VIEW_OVERLAY } from "./PhaserScene.tsx";
+import { PhaserScene, SceneNotice, VIEW_OVERLAY } from "./PhaserScene.tsx";
 import { EventBus } from "../game/EventBus.ts";
 import { WORKSHOP_GRID_V2 } from "../game/scene-layout.ts";
 import { WorkshopScene, type WorkshopCrewMember, type WorkshopModel } from "../game/scenes/WorkshopScene.ts";
@@ -70,6 +70,7 @@ export const Workshop: FC = () => {
   const sceneRef = useRef<WorkshopScene | null>(null);
   const [openTool, setOpenTool] = useState<string | null>(null);
   const [selectedLayer, setSelectedLayer] = useState<string | null>(null);
+  const [melodyFullPartId, setMelodyFullPartId] = useState<string | null>(null);
 
   // Per-tool transient view state (the takes being shaped + status lines).
   const [voiceClipId, setVoiceClipId] = useState<string | null>(null);
@@ -229,7 +230,7 @@ export const Workshop: FC = () => {
     };
     const keyLabels = Array.from({ length: MELODY_ROWS }, (_, row) =>
       degreeToNote(project.scaleId, project.keyId, row).replace(/\d/, ""));
-    const editLayer = editMelodyId ? layers.find((l) => l.id === editMelodyId) : undefined;
+    const editLayer = layers.find((layer) => layer.id === editMelodyId && layer.kind === "melody");
     const melodyCells = Array.from({ length: MELODY_ROWS }, (_, degree) =>
       Array.from({ length: STEP_COUNT }, (_, step) => editLayer?.notes[step]?.some((n) => n.row === degree) ?? false));
     return {
@@ -253,6 +254,13 @@ export const Workshop: FC = () => {
       },
     };
   }, [project, layers, voiceClipId, voiceStatus, keysClipId, keysStatus, magicClipId, magicRecording, magicWave, magicStatus, editMelodyId]);
+
+  // Undo can remove the lane an open editor was pointing at.
+  const activeTool = openTool === "melody-editor" && !toolModel.melody.active ? null : openTool;
+  const showMelodyFull = !activeTool && part.id === melodyFullPartId && layers.length >= VISIBLE_LANE_CAP;
+  useEffect(() => {
+    if (!showMelodyFull && melodyFullPartId) setMelodyFullPartId(null);
+  }, [showMelodyFull, melodyFullPartId]);
 
   const modelRef = useRef(model); modelRef.current = model;
   const toolModelRef = useRef(toolModel); toolModelRef.current = toolModel;
@@ -281,11 +289,11 @@ export const Workshop: FC = () => {
 
   // Open/close the Phaser tool panel; release the theremin whenever a tool closes.
   useEffect(() => {
-    sceneRef.current?.setActiveTool(openTool);
+    sceneRef.current?.setActiveTool(activeTool);
     const generation = magicGeneration.current;
     return () => {
       sound.thereminOff();
-      if (openTool === "theremin-xy") {
+      if (activeTool === "theremin-xy") {
         magicGeneration.current = generation + 1;
         magicPhase.current = "idle";
         sound.cancelPerformanceRecording();
@@ -293,7 +301,7 @@ export const Workshop: FC = () => {
         setMagicStatus("Drag your finger to play!");
       }
     };
-  }, [openTool, sound]);
+  }, [activeTool, sound]);
 
   // Build this car's voices while the kid is still looking at it, so the
   // first PLAY does not freeze on them — the same rehearsal the Track runs
@@ -422,6 +430,11 @@ export const Workshop: FC = () => {
     // voiced by that synth, seed a gentle starter melody so it's immediately
     // playable, then open the note editor on it.
     const onAddMelody = (station: string): void => {
+      const current = getProject();
+      if (activeLayers(current).length >= VISIBLE_LANE_CAP) {
+        setMelodyFullPartId(activePart(current).id);
+        return;
+      }
       // The payload is the CHARACTER, and its synth is looked up — the violin's
       // is `pluck`, so passing the synth through (as this used to) threw away
       // which of the three the kid tapped.
@@ -434,8 +447,10 @@ export const Workshop: FC = () => {
       const label = stationLabel(station) ?? "Melody";
       const notes: (number[] | null)[] = Array.from({ length: STEP_COUNT }, () => null);
       ([[0, 0], [4, 2], [8, 4], [12, 2]] as const).forEach(([i, row]) => { notes[i] = [row]; });
-      dispatch({ type: "addClip", clip: { id: clipId, source: { kind: "builtin", assetId: "note-do" }, effects: [], color: "#06d6a0", label } });
-      dispatch({ type: "addLayer", layer: makeLayer({ id: layerId, clipId, kind: "melody", instrument, station, notes }) });
+      dispatchAll([
+        { type: "addClip", clip: { id: clipId, source: { kind: "builtin", assetId: "note-do" }, effects: [], color: "#06d6a0", label } },
+        { type: "addLayer", layer: makeLayer({ id: layerId, clipId, kind: "melody", instrument, station, notes }) },
+      ]);
       setSelectedLayer(layerId);
       setEditMelodyId(layerId);
       setOpenTool("melody-editor");
@@ -794,11 +809,13 @@ export const Workshop: FC = () => {
     };
   }, [dispatch, dispatchAll, engine, sound, rng, getProject, surprise]);
 
-  // Everything — nav, tools, transport, grid — is painted in Phaser now. The
-  // whole Workshop view is the shared canvas with no HTML chrome at all.
+  // Phaser owns nav, tools, transport and the grid. The notice floats above it.
   return (
     <div style={VIEW_OVERLAY}>
       <PhaserScene scene={WorkshopScene} onSceneReady={handleSceneReady} />
+      {showMelodyFull && (
+        <SceneNotice>This car is full! Remove a track or start a new car.</SceneNotice>
+      )}
     </div>
   );
 };

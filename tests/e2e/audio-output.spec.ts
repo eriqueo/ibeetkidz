@@ -24,7 +24,7 @@ function emit(page: Page, event: string, ...args: unknown[]): Promise<void> {
 const diag = (page: Page) =>
   page.evaluate(() => (window as any).__ibeetkidz_test__.audioDiag());
 
-test("PLAY with a notes lane pushes real samples to the master output", async ({ page }) => {
+test("the first Guitar note previews and plays through the master output", async ({ page }) => {
   // Real-audio fidelity proof: asserts actual samples reach the destination.
   // GitHub runners' audio stacks are unreliable run-to-run (this spec passed
   // on two consecutive main pushes, then read permanent silence on the third,
@@ -40,8 +40,25 @@ test("PLAY with a notes lane pushes real samples to the master output", async ({
     return !!s && s.scene?.key === "WorkshopScene";
   });
 
-  // A fresh melody lane seeds 4 notes, so PLAY must be audible immediately.
+  // Remove starter drums so their output cannot pass a melody assertion.
+  await emit(page, "starter-clear");
   await emit(page, "workshop-add-melody", "guitar");
+  await page.waitForFunction(() => {
+    const scene = window.__ibeetkidz_test__?.getScene() as { activeToolId?: string } | null;
+    return scene?.activeToolId === "melody-editor";
+  });
+  const previewPeak = await page.evaluate(async () => {
+    const bridge = window.__ibeetkidz_test__!;
+    bridge.emit("tool-melody-toggle", 2, 5);
+    let peak = 0;
+    for (let sample = 0; sample < 48; sample++) {
+      peak = Math.max(peak, bridge.audioDiag().masterPeak);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+    return peak;
+  });
+  expect(previewPeak, "the first Guitar preview must make a sound").toBeGreaterThan(0.02);
+  await expect.poll(async () => (await diag(page)).masterPeak).toBe(0);
   await emit(page, "transport-play", "loop");
 
   // The context must be running and the transport started…

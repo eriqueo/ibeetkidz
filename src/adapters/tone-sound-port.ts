@@ -6,6 +6,7 @@
 // binary assets ship), keeping the app fully offline.
 
 import * as Tone from "tone";
+import { getWorkletGlobalScope } from "tone/build/esm/core/worklet/WorkletGlobalScope.js";
 import type { Clip, ClipSource, EffectDescriptor } from "../core/types.ts";
 import { playbackFingerprint, type PlaybackPlan } from "../core/playback-plan.ts";
 import {
@@ -615,6 +616,7 @@ export class ToneSoundPort implements SoundPort {
       }
     | undefined;
   private terrainChainReady?: Promise<void> | undefined;
+  private toneWorkletsReady = false;
   /** Bumped per `scheduleTerrain` so a superseded ride's revert can't fire. */
   private terrainGen = 0;
 
@@ -650,7 +652,24 @@ export class ToneSoundPort implements SoundPort {
     // Build the terrain insert now, while we are already in the boot await:
     // `Tone.Reverb` renders an impulse response asynchronously, and the Track
     // must never wait on that when a kid taps a terrain mid-ride.
-    await this.ensureTerrainChain();
+    await Promise.all([this.ensureTerrainChain(), this.loadToneWorklets()]);
+  }
+
+  /** Guitar starts with a brief noise pulse. Load Tone's processor bundle
+   *  before the player can tap, or the pulse can finish before the filter
+   *  exists. Use Tone's own registry so its later nodes share this module. */
+  private async loadToneWorklets(): Promise<void> {
+    if (!this.ctx.audioWorklet) return;
+    const source = new Blob([getWorkletGlobalScope()], { type: "text/javascript" });
+    const url = URL.createObjectURL(source);
+    try {
+      await this.liveCtx.addAudioWorkletModule(url);
+      this.toneWorkletsReady = true;
+    } catch (error) {
+      console.warn("audio: Tone processors unavailable", error);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   }
 
   /** Dev-only diagnostics for the test bridge: is the context actually
@@ -1207,7 +1226,9 @@ export class ToneSoundPort implements SoundPort {
       if (sample) return new Tone.Sampler({ urls: { C4: sample }, context: this.liveCtx });
       return makeMelodyVoice("soft", this.liveCtx); // buffer not ready → still make sound
     }
-    return makeMelodyVoice(instrument, this.liveCtx);
+    // Keep the melody playable on browsers that cannot load audio worklets.
+    const voice = instrument === "guitar" && !this.toneWorkletsReady ? "pluck" : instrument;
+    return makeMelodyVoice(voice, this.liveCtx);
   }
 
   /** The silence-trimmed sampler buffer for a recording, built (and cached) on
@@ -1336,7 +1357,7 @@ export class ToneSoundPort implements SoundPort {
     // Silliness knobs (live per-lane sends, adapted from the offline FX bakes):
     // crunch = the bitcrush stage (fewer bits as the knob turns), wobble = a
     // chorus whose depth/mix track the knob (the offline "robot"/wobble family).
-    if ((opts.crunch ?? 0) > 0.01) {
+    if (this.toneWorkletsReady && (opts.crunch ?? 0) > 0.01) {
       const crunch = opts.crunch ?? 0;
       const crusher = new Tone.BitCrusher({
         bits: Math.round(8 - crunch * 5), // 8→3 bits

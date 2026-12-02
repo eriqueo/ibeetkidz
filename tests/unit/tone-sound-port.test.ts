@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getWorkletGlobalScope } from "tone/build/esm/core/worklet/WorkletGlobalScope.js";
 import type { Clip } from "../../src/core/types.ts";
 import type { PlaybackPlan } from "../../src/core/playback-plan.ts";
 import type { StepOptions } from "../../src/ports/sound-port.ts";
@@ -205,6 +206,12 @@ const {
   normalizeBuffer,
   estimateSignalRms,
 } = await import("../../src/adapters/tone-sound-port.ts");
+
+it("reads the same worklet registry as Tone's Guitar and Crunch processors", () => {
+  const source = getWorkletGlobalScope();
+  expect(source).toContain('registerProcessor("feedback-comb-filter"');
+  expect(source).toContain('registerProcessor("bit-crusher"');
+});
 
 /** A snapped clip WITH an effect, so resolving it awaits the offline bake. */
 function snappedClip(): Clip {
