@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { AudioEngine } from "../../src/core/audio-engine.ts";
+import { schedulePlayback, type PlaybackPlan } from "../../src/core/playback-plan.ts";
 import {
   emptyProject,
   makeLayer,
@@ -29,6 +30,7 @@ class FakeSoundPort implements SoundPort {
   readonly events: string[] = [];
   prepareClipImpl: (clip: Clip) => Promise<void> = async () => {};
   clears = 0;
+  loopUpdates = 0;
   /** Bars requested of the last captureBars call, with the schedule snapshot
    *  visible at capture time (renderSong must schedule BEFORE capturing). */
   captured: { bars: number; scheduledAtCapture: number } | null = null;
@@ -55,6 +57,11 @@ class FakeSoundPort implements SoundPort {
   clearScheduled(): void {
     this.clears++;
     this.scheduled.length = 0;
+  }
+  updateLoopSchedule(plan: PlaybackPlan): void {
+    this.loopUpdates++;
+    this.scheduled.length = 0;
+    schedulePlayback(plan, this);
   }
 
   /** Terrain rides requested, in order, plus how often flat ground was forced. */
@@ -294,7 +301,8 @@ describe("AudioEngine play modes", () => {
     await engine.reconcile({ ...project, parts: project.parts.map((part) => ({
       ...part, layers: part.layers.map((layer) => ({ ...layer, ...change })),
     })) });
-    expect(sound.clears).toBe(clears + 1);
+    expect(sound.clears).toBe(clears);
+    expect(sound.loopUpdates).toBe(2);
   });
 
   it.each([
@@ -310,7 +318,8 @@ describe("AudioEngine play modes", () => {
     await engine.reconcile({ ...project, clips: { ...project.clips,
       d1: { ...project.clips.d1!, ...change },
     } });
-    expect(sound.clears).toBe(clears + 1);
+    expect(sound.clears).toBe(clears);
+    expect(sound.loopUpdates).toBe(2);
   });
 
   it("keeps sounding voices across no-ops, navigation, and cosmetic edits", async () => {
@@ -358,6 +367,7 @@ describe("AudioEngine play modes", () => {
     gate.resolve();
     await pending;
     expect(sound.clears).toBe(clears);
+    expect(sound.loopUpdates).toBe(1);
     expect(sound.scheduled.map((event) => event.stepIndex)).toEqual([0]);
   });
 

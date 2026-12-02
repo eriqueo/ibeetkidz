@@ -156,10 +156,9 @@ export class AudioEngine {
     this.sound.setQuantize(grid);
   }
 
-  /** Reconcile transport + scheduled voices to match the project. Audible edits
-   *  replace the schedule without stopping; presentation-only edits leave the
-   *  live graph untouched. Honors the current play mode: "loop" rides
-   *  the active car alone (one bar); "ride" lays out the whole arrangement. */
+  /** Reconcile transport + scheduled voices to match the project. Loop edits
+   *  keep unchanged lanes sounding. Ride edits replace the full arrangement.
+   *  Presentation-only edits leave either schedule untouched. */
   async reconcile(project: Project): Promise<void> {
     if (!this.started) return;
     await this.reconcileIn(this.mode, project);
@@ -173,9 +172,14 @@ export class AudioEngine {
     if (!force && this.playing && fingerprint === this.scheduledFingerprint) return true;
     await preparePlayback(plan, this.sound);
     if (gen !== this.reconcileGen) return false;
-    this.sound.setTempo(plan.tempoBpm);
-    this.sound.clearScheduled();
-    schedulePlayback(plan, this.sound);
+    if (mode === "loop") {
+      if (force || !this.playing) this.sound.clearScheduled();
+      this.sound.updateLoopSchedule(plan);
+    } else {
+      this.sound.setTempo(plan.tempoBpm);
+      this.sound.clearScheduled();
+      schedulePlayback(plan, this.sound);
+    }
     this.scheduledFingerprint = fingerprint;
     return true;
   }
@@ -192,9 +196,8 @@ export class AudioEngine {
     await preparePlayback(plan, this.sound);
     if (gen !== this.playGen) return;
     this.mode = "loop";
-    this.sound.setTempo(plan.tempoBpm);
     this.sound.clearScheduled();
-    schedulePlayback(plan, this.sound);
+    this.sound.updateLoopSchedule(plan);
     this.scheduledFingerprint = playbackFingerprint(plan);
     this.sound.startTransport();
     this.playing = true;

@@ -58,3 +58,63 @@ test("PLAY with a notes lane pushes real samples to the master output", async ({
 
   await emit(page, "transport-stop");
 });
+
+test("deleting two Workshop rows leaves the other lanes playing on the same beat", async ({ page }) => {
+  test.skip(!!(globalThis as any).process?.env?.CI, "hardware-audio proof — run locally, CI runner audio is unreliable");
+  await boot(page);
+  await page.waitForFunction(() => window.__ibeetkidz_test__?.engineStarted());
+  await page.evaluate(() => {
+    const { dispatch, emit } = window.__ibeetkidz_test__!;
+    emit("starter-clear");
+    dispatch({ type: "setActiveView", view: "workshop" });
+    dispatch({ type: "setTempo", bpm: 120 });
+    const sounds = ["kick", "snare", "hihat", "tom", "cowbell", "clap"];
+    sounds.forEach((assetId, index) => {
+      const id = `lane-${assetId}`;
+      dispatch({ type: "addClip", clip: {
+        id, source: { kind: "builtin", assetId }, effects: [], color: "#fff", label: assetId,
+      } });
+      dispatch({ type: "addLayer", layer: {
+        id, clipId: id, kind: index === 0 ? "melody" : "drum",
+        instrument: "organ", volume: 0.55, muted: false, echo: 0, tone: 1, wave: "triangle",
+        notes: Array.from({ length: 16 }, (_, step) => step === 0 ? [{ row: 0, length: 16 }] : []),
+        steps: Array.from({ length: 16 }, (_, step) => step === 0 ? { row: 0, length: 1 } : null),
+      } });
+    });
+  });
+  await page.waitForFunction(() => window.__ibeetkidz_test__?.getScene()?.scene.key === "WorkshopScene");
+  await emit(page, "workshop-open-board");
+  await emit(page, "transport-play", "loop");
+  await page.waitForFunction(() => window.__ibeetkidz_test__?.audioDiag().transportState === "started");
+
+  const result = await page.evaluate(async () => {
+    const { audioDiag, emit, getProject } = window.__ibeetkidz_test__!;
+    const until = async (time: number): Promise<void> => {
+      while (audioDiag().currentTime < time) await new Promise((resolve) => setTimeout(resolve, 10));
+    };
+    const start = audioDiag().currentTime;
+    await until(start + 0.7); // The downbeat drums have ended; the organ is still holding.
+    const before = audioDiag();
+    emit("workshop-layer-delete", "lane-clap");
+    await until(start + 0.82);
+    emit("workshop-layer-delete", "lane-cowbell");
+    const samples = [];
+    for (let time = start + 0.95; time < start + 1.5; time += 0.05) {
+      await until(time);
+      const { transportBpm, masterPeak, transportState } = audioDiag();
+      samples.push({ transportBpm, masterPeak, transportState });
+    }
+    emit("transport-stop");
+    const project = getProject();
+    const layers = project.parts.find((part) => part.id === project.activePartId)!.layers.length;
+    return { before, samples, layers };
+  });
+
+  expect(result.layers).toBe(4);
+  expect(result.before.masterPeak).toBeGreaterThan(0.02);
+  for (const sample of result.samples) {
+    expect(sample.transportBpm).toBeCloseTo(120);
+    expect(sample.transportState).toBe("started");
+    expect(sample.masterPeak, "the untouched organ was cut off in the middle of its note").toBeGreaterThan(0.02);
+  }
+});

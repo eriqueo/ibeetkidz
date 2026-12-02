@@ -7,6 +7,7 @@
 
 import * as Tone from "tone";
 import type { Clip, ClipSource, EffectDescriptor } from "../core/types.ts";
+import { playbackFingerprint, type PlaybackPlan } from "../core/playback-plan.ts";
 import {
   BUILTIN_SOUNDS,
   getBuiltin,
@@ -91,6 +92,8 @@ const MASTER_LIMIT_CURVE_POINTS = 4096;
 const MAX_RING_VOICES = 3;
 /** The fade a ringing hit's oldest player gets when a fourth turn needs it. */
 const RING_STEAL_FADE_SEC = 0.012;
+/** Fade a live lane before disconnecting a sounding source. */
+const LOOP_EDIT_FADE_SEC = 0.012;
 
 /** Envelope-settle margin added to a voice's release before it may be reused. */
 const VOICE_TAIL_MARGIN_SEC = 0.05;
@@ -245,6 +248,30 @@ function makeMelodyVoice(
   }
 }
 
+interface ScheduledGroup {
+  readonly gain: Tone.Gain | null;
+  readonly repeats: number[];
+  readonly players: Tone.Player[];
+  readonly voices: MelodyVoice[];
+  readonly melodyPool: VoicePool<MelodyVoice>;
+  readonly effects: Tone.ToneAudioNode[];
+  readonly chains: Map<string, Tone.ToneAudioNode>;
+  noteEvents: number;
+  active: boolean;
+}
+
+function scheduledGroup(gain: Tone.Gain | null = null): ScheduledGroup {
+  return {
+    gain, repeats: [], players: [], voices: [], melodyPool: new VoicePool(),
+    effects: [], chains: new Map(), noteEvents: 0, active: true,
+  };
+}
+
+interface ScheduledLane {
+  readonly fingerprint: string;
+  readonly group: ScheduledGroup;
+}
+
 export class ToneSoundPort implements SoundPort {
   private analyser!: AnalyserNode;
   private ctx!: AudioContext;
@@ -360,9 +387,6 @@ export class ToneSoundPort implements SoundPort {
   private readonly recordingSession = crypto.getRandomValues(new Uint32Array(4)).join("-");
   private builtinsLoaded = false;
   private keepAliveBound = false;
-  /** Bumped on every clearScheduled so an in-flight async (re)schedule whose
-   *  generation is stale bails instead of leaking a voice onto the transport. */
-  private scheduleGen = 0;
   /** Global snap grid for one-off triggers. Default: snap to each beat. */
   private quantizeGrid: QuantizeGrid = "beat";
   /** The app's tempo, as last written by `setTempo` — the engine is the only
@@ -415,17 +439,13 @@ export class ToneSoundPort implements SoundPort {
 
   // Live one-shot + scheduled players, tracked for cleanup.
   private readonly liveVoices = new Set<Tone.Player>();
-  private readonly scheduledVoices: Tone.Player[] = [];
-  /** Melody voices scheduled on the transport — every one the pool built. */
-  private readonly scheduledSynths: MelodyVoice[] = [];
-  /** Hands a scheduled note a voice that is silent for its whole span, else
-   *  builds one: sized by the music's real overlap, never by note count, and
-   *  never stealing. Reset with `clearScheduled`. */
-  private readonly melodyPool = new VoicePool<MelodyVoice>();
+  // The full train shares a voice pool across bars. Single-car loops use a
+  // group per lane so changing one lane cannot invalidate another's voices.
+  private fullSchedule = scheduledGroup();
+  private readonly loopSchedule = new Map<string, ScheduledLane>();
+  private readonly fadingGroups = new Map<ScheduledGroup, number>();
   private readonly drawClock = new SmoothClock();
-  private scheduledNoteEvents = 0;
-  // Recycled across reschedules. Every audible edit (and every Ride, mute or
-  // tarp) clears and rebuilds the schedule; building ~90 Tone instruments and
+  // Recycled across full reschedules. Building ~90 Tone instruments and
   // players from scratch froze the main thread for 160–240 ms on a FAST laptop
   // (Eric's field report, 2026-09-20: rendering was a steady 165 fps, and each
   // freeze landed exactly on a rebuild, with late audio behind it). A cleared
@@ -441,6 +461,7 @@ export class ToneSoundPort implements SoundPort {
 
   /** A scheduled sample player on `buf` feeding `destination`. */
   private scheduledPlayer(
+    group: ScheduledGroup,
     buf: AudioBuffer,
     destination: Tone.ToneAudioNode,
     fadeOutSec = 0,
@@ -452,7 +473,7 @@ export class ToneSoundPort implements SoundPort {
     player.playbackRate = this.tempoScale; // join a terrain already underway
     // Set every time: a recycled player keeps whatever its last job set.
     player.fadeOut = fadeOutSec;
-    this.scheduledVoices.push(player);
+    group.players.push(player);
     return player;
   }
 
@@ -471,6 +492,7 @@ export class ToneSoundPort implements SoundPort {
    * playback rate together, so a sound's length in cycles never changes.
    */
   private ringPlayers(
+    group: ScheduledGroup,
     buf: AudioBuffer,
     destination: Tone.ToneAudioNode,
     cycleSec: number,
@@ -478,12 +500,13 @@ export class ToneSoundPort implements SoundPort {
     const need = cycleSec > 0 ? Math.ceil(buf.duration / cycleSec - 1e-6) : 1;
     const count = Math.min(MAX_RING_VOICES, Math.max(1, need));
     const fade = count > 1 ? RING_STEAL_FADE_SEC : 0;
-    return Array.from({ length: count }, () => this.scheduledPlayer(buf, destination, fade));
+    return Array.from({ length: count }, () => this.scheduledPlayer(group, buf, destination, fade));
   }
 
   /** A melody voice for `instrument`. `sampled` separates a Voice Keys sampler
    *  from the synth the same id falls back to before its recording decodes. */
   private scheduledVoice(
+    group: ScheduledGroup,
     instrument: InstrumentId,
     sampled: boolean,
     destination: Tone.ToneAudioNode,
@@ -494,7 +517,7 @@ export class ToneSoundPort implements SoundPort {
     const voice = spare ?? this.buildMelodyVoice(instrument);
     voice.connect(destination);
     this.voiceKinds.set(voice, kind);
-    this.scheduledSynths.push(voice);
+    group.voices.push(voice);
     return voice;
   }
 
@@ -502,23 +525,26 @@ export class ToneSoundPort implements SoundPort {
    *  schedule. Disconnecting is what silences: anything the old schedule had
    *  already queued inside the lookahead window can no longer be heard, and
    *  the next note retriggers the voice the way any monophonic line does. */
-  private recycleScheduled(): void {
-    for (const player of this.scheduledVoices) {
-      player.stop();
-      player.disconnect();
-      if (this.sparePlayers.length < ToneSoundPort.SPARE_PLAYER_CAP) this.sparePlayers.push(player);
-      else player.dispose();
+  private disposeSchedule(group: ScheduledGroup, recycle: boolean): void {
+    group.active = false;
+    for (const player of group.players) {
+      if (recycle && this.sparePlayers.length < ToneSoundPort.SPARE_PLAYER_CAP) {
+        player.stop();
+        player.disconnect();
+        this.sparePlayers.push(player);
+      } else {
+        player.dispose();
+      }
     }
-    this.scheduledVoices.length = 0;
-    for (const voice of this.scheduledSynths) {
+    for (const voice of group.voices) {
       const kind = this.voiceKinds.get(voice);
       this.voiceKinds.delete(voice);
-      if (voice instanceof Tone.Sampler) voice.releaseAll();
-      else voice.triggerRelease();
-      // A bend's pitch ramps must not glide into the next schedule's notes.
-      if ("frequency" in voice) voice.frequency.cancelScheduledValues(this.liveCtx.immediate());
-      voice.disconnect();
-      if (kind !== undefined && this.spareVoiceCount < ToneSoundPort.SPARE_VOICE_CAP) {
+      if (recycle && kind !== undefined && this.spareVoiceCount < ToneSoundPort.SPARE_VOICE_CAP) {
+        if (voice instanceof Tone.Sampler) voice.releaseAll();
+        else voice.triggerRelease();
+        // A bend's pitch ramps must not glide into the next schedule's notes.
+        if ("frequency" in voice) voice.frequency.cancelScheduledValues(this.liveCtx.immediate());
+        voice.disconnect();
         const bin = this.spareVoices.get(kind);
         if (bin) bin.push(voice);
         else this.spareVoices.set(kind, [voice]);
@@ -527,7 +553,13 @@ export class ToneSoundPort implements SoundPort {
         voice.dispose();
       }
     }
-    this.scheduledSynths.length = 0;
+    for (const effect of group.effects) effect.dispose();
+    group.gain?.dispose();
+  }
+
+  private *activeSchedules(): Iterable<ScheduledGroup> {
+    yield this.fullSchedule;
+    for (const lane of this.loopSchedule.values()) yield lane.group;
   }
 
   /** Stable identity for a destination node, for pool keys. */
@@ -542,12 +574,6 @@ export class ToneSoundPort implements SoundPort {
     }
     return id;
   }
-  /** Per-lane echo sends (FeedbackDelay nodes), torn down with the transport. */
-  private readonly scheduledFx: Tone.ToneAudioNode[] = [];
-  /** One live fx chain per lane AND knob setting (see `scheduledDestination`
-   *  for why the lane key alone is not enough), shared by all of that lane's
-   *  scheduled cells. Cleared with `clearScheduled`. */
-  private readonly laneChains = new Map<string, Tone.ToneAudioNode>();
 
   // BACKWARDS mode (the Track's tape-reverse switch): every SCHEDULED sample
   // voice plays its buffer reversed. One flag + a cache of reversed copies —
@@ -683,6 +709,16 @@ export class ToneSoundPort implements SoundPort {
       masterPeak = peak / 128;
     }
     const dest = this.liveDestination;
+    let noteEvents = 0;
+    let melodyVoices = 0;
+    let samplePlayers = 0;
+    let fxNodes = 0;
+    for (const group of this.activeSchedules()) {
+      noteEvents += group.noteEvents;
+      melodyVoices += group.voices.length;
+      samplePlayers += group.players.length;
+      fxNodes += group.effects.length;
+    }
     return {
       contextState: this.ctx ? this.ctx.state : "unbooted",
       currentTime: this.ctx ? this.ctx.currentTime : -1,
@@ -697,10 +733,10 @@ export class ToneSoundPort implements SoundPort {
       schedLate20: this.schedStats.late20,
       schedWorstLateMs: this.schedStats.worstMs,
       lookAheadSec: this.liveCtx.lookAhead,
-      noteEvents: this.scheduledNoteEvents,
-      melodyVoices: this.scheduledSynths.length,
-      samplePlayers: this.scheduledVoices.length,
-      fxNodes: this.scheduledFx.length,
+      noteEvents,
+      melodyVoices,
+      samplePlayers,
+      fxNodes,
       caches: this.cacheDiag(),
       output: this.outputDiag(),
     };
@@ -1258,13 +1294,13 @@ export class ToneSoundPort implements SoundPort {
   /** Build the input node for a scheduled voice: an optional tone (low-pass)
    *  stage feeding an optional echo send, ending at the main output. Returns
    *  the head of the chain (what the voice connects into). Created nodes are
-   *  tracked in `scheduledFx` so re-scheduling never leaks.
+   *  owned by its schedule group.
    *
    *  The chain is built ONCE per lane and shared by every cell of that lane
    *  (`opts.laneKey`, written by the engine). These are per-LANE knobs; built
    *  per cell, a busy car with wobble/crunch up carried 30+ chorus/bitcrush
    *  nodes and the audio thread fell to ~0.6x realtime — heard as skipping. */
-  private scheduledDestination(opts: StepOptions): Tone.ToneAudioNode {
+  private scheduledDestination(group: ScheduledGroup, opts: StepOptions): Tone.ToneAudioNode {
     // The lane key alone is NOT unique on a ride: `duplicateCar` copies lanes
     // with their ids, and knob edits land on one car only — so a copy with its
     // echo turned up used to play through the original's chain. The settings
@@ -1272,10 +1308,10 @@ export class ToneSoundPort implements SoundPort {
     const chainKey = opts.laneKey
       ? [opts.laneKey, opts.echo, opts.tone, opts.crunch ?? 0, opts.wobble ?? 0].join("|")
       : undefined;
-    const cached = chainKey ? this.laneChains.get(chainKey) : undefined;
+    const cached = chainKey ? group.chains.get(chainKey) : undefined;
     if (cached) return cached;
     // Build back-to-front so each stage targets the next; default = master out.
-    let head: Tone.ToneAudioNode = this.liveDestination;
+    let head: Tone.ToneAudioNode = group.gain ?? this.liveDestination;
 
     if (opts.echo > 0) {
       const delay = new Tone.FeedbackDelay({
@@ -1283,8 +1319,8 @@ export class ToneSoundPort implements SoundPort {
         feedback: 0.2 + opts.echo * 0.5,
         wet: Math.min(0.6, opts.echo),
         context: this.liveCtx,
-      }).toDestination();
-      this.scheduledFx.push(delay);
+      }).connect(head);
+      group.effects.push(delay);
       head = delay;
     }
 
@@ -1293,7 +1329,7 @@ export class ToneSoundPort implements SoundPort {
       const cutoff = 500 + opts.tone * opts.tone * 13500;
       const filter = new Tone.Filter({ frequency: cutoff, type: "lowpass", context: this.liveCtx });
       filter.connect(head);
-      this.scheduledFx.push(filter);
+      group.effects.push(filter);
       head = filter;
     }
 
@@ -1308,7 +1344,7 @@ export class ToneSoundPort implements SoundPort {
       });
       crusher.wet.value = Math.min(1, 0.3 + crunch * 0.7);
       crusher.connect(head);
-      this.scheduledFx.push(crusher);
+      group.effects.push(crusher);
       head = crusher;
     }
     if ((opts.wobble ?? 0) > 0.01) {
@@ -1320,15 +1356,20 @@ export class ToneSoundPort implements SoundPort {
         context: this.liveCtx,
       }).start();
       chorus.connect(head);
-      this.scheduledFx.push(chorus);
+      group.effects.push(chorus);
       head = chorus;
     }
 
-    if (chainKey) this.laneChains.set(chainKey, head);
+    if (chainKey) group.chains.set(chainKey, head);
     return head;
   }
 
-  scheduleStep(
+  scheduleStep(...args: Parameters<SoundPort["scheduleStep"]>): void {
+    this.scheduleStepIn(this.fullSchedule, ...args);
+  }
+
+  private scheduleStepIn(
+    group: ScheduledGroup,
     clip: Clip,
     stepIndex: number,
     totalSteps: number,
@@ -1364,14 +1405,16 @@ export class ToneSoundPort implements SoundPort {
     // Each cycle's hit goes to the next player in the ring (one player for
     // anything that finishes inside its cycle, which is every drum).
     const register = (buf: AudioBuffer): void => {
-      const ring = this.ringPlayers(this.playable(buf), this.scheduledDestination(opts), cycleSec);
+      const destination = this.scheduledDestination(group, opts);
+      const ring = this.ringPlayers(group, this.playable(buf), destination, cycleSec);
       let turn = 0;
-      this.liveTransport.scheduleRepeat((time) => {
+      const id = this.liveTransport.scheduleRepeat((time) => {
         this.recordSchedTiming(time);
         const player = ring[turn % ring.length] as Tone.Player;
         turn++;
         startAll(player, time);
       }, interval, offset);
+      if (group.gain) group.repeats.push(id);
     };
 
     const kind = builtinDrumKind(clip);
@@ -1393,11 +1436,9 @@ export class ToneSoundPort implements SoundPort {
       return;
     }
 
-    // Reconcile while already playing remains fire-and-forget, but a stale
-    // resolve may never commit after clearScheduled advances the generation.
-    const gen = this.scheduleGen;
+    // A cache miss may resolve after this particular group has been retired.
     void this.resolveClip(clip, this.tempoBpm).then((buf) => {
-      if (!buf || gen !== this.scheduleGen) return;
+      if (!buf || !group.active) return;
       this.preparedClips.set(key, buf);
       register(buf);
     });
@@ -1417,7 +1458,12 @@ export class ToneSoundPort implements SoundPort {
     return buf;
   }
 
-  scheduleNote(
+  scheduleNote(...args: Parameters<SoundPort["scheduleNote"]>): void {
+    this.scheduleNoteIn(this.fullSchedule, ...args);
+  }
+
+  private scheduleNoteIn(
+    group: ScheduledGroup,
     noteName: string,
     instrument: InstrumentId,
     stepIndex: number,
@@ -1455,23 +1501,22 @@ export class ToneSoundPort implements SoundPort {
     // share, which is where a three-car ride gets its saving. A monophonic
     // voice is silent when it is handed over, so each note sets its own lane
     // level below; a Sampler's notes overlap, so its level stays in the key.
-    const destination = this.scheduledDestination(opts);
+    const destination = this.scheduledDestination(group, opts);
     const volumeDb = Tone.gainToDb(Math.max(0.0001, opts.volume));
     const poolKey = [
       this.nodeId(destination), instrument, cycle, voiceDur !== null ? volumeDb : "",
     ].join("|");
-    const synth = this.melodyPool.acquire(
+    const synth = group.melodyPool.acquire(
       poolKey,
       { startSec: offset, needSec },
       this.barSec() * cycle,
       () => {
-        const voice = this.scheduledVoice(instrument, voiceDur !== null, destination);
+        const voice = this.scheduledVoice(group, instrument, voiceDur !== null, destination);
         voice.volume.value = volumeDb;
         return voice;
       },
     );
-    this.scheduledNoteEvents++;
-    this.liveTransport.scheduleRepeat(
+    const id = this.liveTransport.scheduleRepeat(
       (time) => {
         this.recordSchedTiming(time);
         if (voiceDur === null) synth.volume.setValueAtTime(volumeDb, time);
@@ -1504,6 +1549,8 @@ export class ToneSoundPort implements SoundPort {
       interval,
       offset,
     );
+    group.noteEvents++;
+    if (group.gain) group.repeats.push(id);
   }
 
   // ── Theremin (live voice) ─────────────────────────────────────────────
@@ -1875,7 +1922,9 @@ export class ToneSoundPort implements SoundPort {
     // Baked loops are fixed buffers: they follow a tempo change only if their
     // playback rate follows too. This is what makes terrain free — no re-bake,
     // no new cache entries, no reschedule.
-    for (const p of this.scheduledVoices) p.playbackRate = scale;
+    for (const group of this.activeSchedules()) {
+      for (const player of group.players) player.playbackRate = scale;
+    }
     const fx = this.terrainFx;
     if (!fx) return;
     fx.reverb.wet.rampTo(clampSend(effect.reverb), sendRamp, at);
@@ -1936,22 +1985,97 @@ export class ToneSoundPort implements SoundPort {
   stopTransport(): void {
     this.liveTransport.stop();
   }
-  /** Cancel scheduled repeats + dispose loop voices, but leave the transport
-   *  running. Re-scheduling continues on the next bar, so editing a loop while
-   *  it plays never interrupts the groove. */
+  updateLoopSchedule(plan: PlaybackPlan): void {
+    const byLane = new Map<string, PlaybackPlan["events"][number][]>();
+    for (const event of plan.events) {
+      const opts = event.kind === "step" ? event.args[3] : event.args[4];
+      const id = opts.laneKey;
+      if (id === undefined) throw new Error("Loop event is missing its lane ID");
+      const lane = byLane.get(id);
+      if (lane) lane.push(event);
+      else byLane.set(id, [event]);
+    }
+
+    const previousBpm = this.tempoBpm;
+    const tempoChanged = previousBpm !== plan.tempoBpm;
+    const replacements = new Map<string, ScheduledLane>();
+    try {
+      if (tempoChanged) this.setTempo(plan.tempoBpm);
+      for (const [id, events] of byLane) {
+        const fingerprint = playbackFingerprint({ ...plan, events });
+        if (this.loopSchedule.get(id)?.fingerprint === fingerprint) continue;
+        const gain = new Tone.Gain({ gain: 1, context: this.liveCtx });
+        const group = scheduledGroup(gain);
+        replacements.set(id, { group, fingerprint });
+        gain.connect(this.liveDestination);
+        for (const event of events) {
+          if (event.kind === "step") this.scheduleStepIn(group, ...event.args);
+          else this.scheduleNoteIn(group, ...event.args);
+        }
+      }
+    } catch (error) {
+      for (const { group } of replacements.values()) {
+        this.cancelLaneRepeats(group);
+        this.disposeSchedule(group, false);
+      }
+      if (tempoChanged) this.setTempo(previousBpm);
+      throw error;
+    }
+
+    // Keep an unchanged lane's queued hits, ringing notes and effects alive.
+    for (const [id, { group }] of this.loopSchedule) {
+      if (byLane.has(id) && !replacements.has(id)) continue;
+      this.retireLane(group);
+      this.loopSchedule.delete(id);
+    }
+    for (const [id, lane] of replacements) this.loopSchedule.set(id, lane);
+  }
+
+  private cancelLaneRepeats(group: ScheduledGroup): void {
+    group.active = false;
+    for (const id of group.repeats) this.liveTransport.clear(id);
+    group.repeats.length = 0;
+  }
+
+  private retireLane(group: ScheduledGroup): void {
+    this.cancelLaneRepeats(group);
+    if (!group.gain || this.liveTransport.state !== "started" || this.liveCtx.state !== "running") {
+      this.disposeSchedule(group, false);
+      return;
+    }
+
+    const now = this.liveCtx.immediate();
+    const end = now + LOOP_EDIT_FADE_SEC;
+    group.gain.gain.setValueAtTime(1, now);
+    group.gain.gain.linearRampToValueAtTime(0, end);
+    const finish = (): void => {
+      const remaining = end - this.liveCtx.immediate();
+      // Tone's timer uses its lookahead, which can grow while this fade runs.
+      if (remaining > 0) {
+        this.fadingGroups.set(group, this.liveCtx.setTimeout(finish, remaining));
+        return;
+      }
+      this.fadingGroups.delete(group);
+      this.disposeSchedule(group, false);
+    };
+    this.fadingGroups.set(group, this.liveCtx.setTimeout(finish, LOOP_EDIT_FADE_SEC));
+  }
+
+  /** Cancel all repeats and release their voices, leaving the clock running. */
   clearScheduled(): void {
-    this.scheduleGen++; // invalidate any async scheduleStep still in flight
     // `cancel()` below wipes EVERY transport event, including an armed
     // terrain's revert — which would strand the song slowed or drenched
     // forever. Editing while riding therefore ends the terrain, deliberately.
     this.clearTerrain();
     this.liveTransport.cancel();
-    this.recycleScheduled();
-    this.melodyPool.clear();
-    this.scheduledNoteEvents = 0;
-    for (const fx of this.scheduledFx) fx.dispose();
-    this.scheduledFx.length = 0;
-    this.laneChains.clear();
+    for (const group of this.activeSchedules()) this.disposeSchedule(group, true);
+    this.fullSchedule = scheduledGroup();
+    this.loopSchedule.clear();
+    for (const [group, timeout] of this.fadingGroups) {
+      this.liveCtx.clearTimeout(timeout);
+      this.disposeSchedule(group, false);
+    }
+    this.fadingGroups.clear();
   }
 
   stopAll(): void {

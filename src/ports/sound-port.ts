@@ -6,6 +6,7 @@ import type { Clip, EffectDescriptor, ThereminWave } from "../core/types.ts";
 import type { InstrumentId } from "../core/instruments.ts";
 import type { QuantizeGrid } from "../core/quantize.ts";
 import type { TerrainEffect } from "../core/terrain.ts";
+import type { PlaybackPlan } from "../core/playback-plan.ts";
 
 /** Opaque handle to an audio buffer held by the adapter (keyed by id). */
 export type BufferId = string;
@@ -195,8 +196,11 @@ export interface SoundPort {
    *  toggle so a playing song flips without stopping. */
   setReversed(on: boolean): void;
 
-  /** Tear down scheduled loop voices WITHOUT stopping the transport, so the
-   *  loop keeps playing across edits. Reconcile re-schedules right after. */
+  /** Apply a single-car plan, retaining already sounding, unchanged lanes. */
+  updateLoopSchedule(plan: PlaybackPlan): void;
+
+  /** Remove the entire schedule without stopping the transport. Used when
+   *  starting playback and when replacing a full-train arrangement. */
   clearScheduled(): void;
 
   /** Set the global snap grid for one-off triggers (`play`). "off" disables

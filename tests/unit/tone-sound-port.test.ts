@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Clip } from "../../src/core/types.ts";
+import type { PlaybackPlan } from "../../src/core/playback-plan.ts";
+import type { StepOptions } from "../../src/ports/sound-port.ts";
 
 // A fake Tone: only the handful of exports the beat-snap path actually calls is
 // replaced (everything else stays the real module), so the adapter can boot,
@@ -47,6 +49,7 @@ const h = vi.hoisted(() => {
   // The transport is a plain value holder here — the point of the test is that
   // the bake does NOT consult it.
   const repeats: unknown[][] = [];
+  const clearedRepeats: number[] = [];
   const transport = {
     bpm: { value: 120 },
     state: "stopped",
@@ -55,6 +58,7 @@ const h = vi.hoisted(() => {
       repeats.push(args);
       return repeats.length;
     },
+    clear: (id: number) => { clearedRepeats.push(id); },
     cancel: () => {},
     start: () => {},
     stop: () => {},
@@ -160,6 +164,7 @@ const h = vi.hoisted(() => {
     built,
     starts,
     repeats,
+    clearedRepeats,
     FakePlayer,
     FakeGain,
     FakeWaveShaper,
@@ -330,6 +335,69 @@ describe("ToneSoundPort: a recording longer than its loop rings on (card C2)", (
     port.scheduleStep(clip, 0, 16, opts);
     runCycles(9);
     expect(new Set(h.starts.map((s) => s.player)).size).toBe(3);
+  });
+});
+
+describe("ToneSoundPort Workshop lane updates", () => {
+  const step = (laneKey: string, clip: Clip, mix: Partial<StepOptions> = {}): PlaybackPlan["events"][number] => ({
+    kind: "step",
+    args: [clip, 0, 16, { laneKey, volume: 1, swing: 0, echo: 0, tone: 1, ...mix }],
+  });
+  const plan = (...events: PlaybackPlan["events"]): PlaybackPlan => ({ tempoBpm: 120, reversed: false, events });
+
+  it("clears only the removed lane's repeats, even if the surviving clip was renamed", async () => {
+    const port = new ToneSoundPort();
+    await port.resume();
+    const clip = snappedClip();
+    await port.prepareClip(clip);
+    port.updateLoopSchedule(plan(step("keep", clip), step("remove", clip)));
+    const removedRepeat = h.repeats.length;
+    const clearedBefore = h.clearedRepeats.length;
+
+    port.updateLoopSchedule(plan(step("keep", { ...clip, label: "New label" })));
+
+    expect(h.repeats).toHaveLength(removedRepeat);
+    expect(h.clearedRepeats.slice(clearedBefore)).toEqual([removedRepeat]);
+    expect(port.getAudioDiag().samplePlayers).toBe(1);
+  });
+
+  it("cannot register a late-decoded step after its lane has been removed", async () => {
+    const port = new ToneSoundPort();
+    await port.resume();
+    const clip = snappedClip();
+    const repeatsBefore = h.repeats.length;
+    port.updateLoopSchedule(plan(step("cold", clip)));
+    port.updateLoopSchedule(plan());
+    await flush();
+    expect(h.repeats).toHaveLength(repeatsBefore);
+
+    port.updateLoopSchedule(plan(step("cold", clip)));
+    await flush();
+    expect(h.repeats).toHaveLength(repeatsBefore + 1);
+  });
+
+  it("keeps the old lanes when building a replacement throws", async () => {
+    const port = new ToneSoundPort();
+    await port.resume();
+    const clip = snappedClip();
+    await port.prepareClip(clip);
+    await port.prepareClip(clip, 100);
+    port.updateLoopSchedule(plan(step("old", clip)));
+    const previousRepeat = h.repeats.length;
+    const clearedBefore = h.clearedRepeats.length;
+    const schedule = vi.spyOn(h.transport, "scheduleRepeat");
+    const register = schedule.getMockImplementation()!;
+    schedule.mockImplementationOnce(register).mockImplementationOnce(() => { throw new Error("no voice"); });
+    try {
+      expect(() => port.updateLoopSchedule({
+        ...plan(step("first", clip), step("second", clip)), tempoBpm: 100,
+      })).toThrow("no voice");
+    } finally {
+      schedule.mockRestore();
+    }
+
+    expect(h.clearedRepeats.slice(clearedBefore)).toEqual([previousRepeat + 1]);
+    expect(port.getAudioDiag()).toMatchObject({ samplePlayers: 1, transportBpm: 120 });
   });
 });
 
