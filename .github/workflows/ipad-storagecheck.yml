@@ -7,6 +7,8 @@ name: ipad-storagecheck
 # Cannot cover Brave Shields or other third-party browser settings.
 
 on:
+  push:
+    branches: [ipad-sim-storage] # TEMP: remove before merge
   workflow_dispatch:
     inputs:
       target:
