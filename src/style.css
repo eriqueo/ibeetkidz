@@ -101,6 +101,13 @@ body {
   font-size: 1.1rem;
 }
 
+#storage-notice .storage-notice-why {
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  opacity: 0.75;
+  overflow-wrap: anywhere;
+}
+
 #boot-button,
 #storage-notice button {
   cursor: pointer;

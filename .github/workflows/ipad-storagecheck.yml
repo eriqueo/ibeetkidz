@@ -1,0 +1,92 @@
+name: ipad-storagecheck
+
+# Real iPad Safari without an iPad: boots Xcode's iPad simulator, opens the game
+# with ?storagecheck, taps START with a real touch, makes one edit, reloads, and
+# uploads screenshots plus the storage report. Covers this commit's build
+# (served on the runner's localhost) and the live GitHub Pages release.
+# Cannot cover Brave Shields or other third-party browser settings.
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "What to test"
+        type: choice
+        options: [both, branch, live]
+        default: both
+
+permissions:
+  contents: read
+
+jobs:
+  ipad-safari:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Build and serve this commit
+        if: inputs.target != 'live'
+        run: |
+          npm ci
+          npm run build:gh
+          mkdir -p "$RUNNER_TEMP/site"
+          cp -R dist-gh "$RUNNER_TEMP/site/ibeetkidz"
+          nohup python3 -m http.server 4173 --directory "$RUNNER_TEMP/site" > "$RUNNER_TEMP/http.log" 2>&1 &
+
+      - name: Boot an iPad simulator
+        id: sim
+        run: |
+          xcodebuild -version
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          ios = sorted((k for k in devices if "iOS" in k), key=lambda k: [int(p) for p in k.rsplit("iOS-", 1)[1].split("-")])
+          for runtime in reversed(ios):
+              for d in devices[runtime]:
+                  if d["name"].startswith("iPad") and "Pro" not in d["name"]:
+                      print(d["udid"]); print(runtime + " " + d["name"], file=sys.stderr); sys.exit()
+          sys.exit("no iPad simulator")')
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+
+      - name: Install Appium
+        run: |
+          npm install -g appium
+          appium driver install xcuitest
+          mkdir -p "$RUNNER_TEMP/driver"
+          cp scripts/ipad-sim/storagecheck.mjs "$RUNNER_TEMP/driver/"
+          cd "$RUNNER_TEMP/driver" && npm init -y > /dev/null && npm install webdriverio
+          appium --version
+          nohup appium --log "$RUNNER_TEMP/appium.log" > /dev/null 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4723/status > /dev/null && break; sleep 1; done
+
+      - name: Run the save path in iPad Safari
+        run: |
+          targets=()
+          [ "${{ inputs.target }}" != live ] && targets+=("http://localhost:4173/ibeetkidz/")
+          [ "${{ inputs.target }}" != branch ] && targets+=("https://eriqueo.github.io/ibeetkidz/")
+          cd "$RUNNER_TEMP/driver"
+          node storagecheck.mjs "${{ steps.sim.outputs.udid }}" "$GITHUB_WORKSPACE/ipad-out" "${targets[@]}"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '## iPad Safari storage check'
+            echo '```json'
+            cat ipad-out/report.json 2>/dev/null || echo '(no report)'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cp "$RUNNER_TEMP/appium.log" ipad-out/ 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ipad-storagecheck
+          path: ipad-out/

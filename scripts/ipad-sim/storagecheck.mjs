@@ -1,0 +1,125 @@
+// Drives real iPad Safari (Xcode simulator) through the save path Eric hit:
+// open ?storagecheck, tap START with a real touch, make one edit, reload, and
+// record what the storage report and the save notice said at each step.
+// Run by .github/workflows/ipad-storagecheck.yml; needs a booted simulator and
+// an Appium server with the XCUITest driver on :4723.
+// The functions passed to execute()/executeAsync() run inside Safari:
+/* global window, document, location, indexedDB, isSecureContext */
+import { remote } from "webdriverio";
+import { mkdirSync, writeFileSync } from "node:fs";
+
+const [, , udid, outDir, ...targets] = process.argv;
+mkdirSync(outDir, { recursive: true });
+
+const RAW_PROBE = (done) => {
+  const out = { origin: location.origin, ua: navigator.userAgent, secure: isSecureContext };
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    done(JSON.stringify(out));
+  };
+  try {
+    localStorage.setItem("ibk-sim-probe", "1");
+    out.localStorage = localStorage.getItem("ibk-sim-probe") === "1" ? "write+read OK" : "read mismatch";
+    localStorage.removeItem("ibk-sim-probe");
+  } catch (e) {
+    out.localStorage = `FAILED ${e && e.name}`;
+  }
+  const timer = setTimeout(() => { out.indexedDB ??= "no answer in 8 s"; finish(); }, 8000);
+  const end = (msg) => { out.indexedDB = msg; clearTimeout(timer); finish(); };
+  try {
+    const req = indexedDB.open("ibk-sim-probe", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("s");
+    req.onerror = () => end(`open FAILED ${req.error && req.error.name}`);
+    req.onsuccess = () => {
+      const db = req.result;
+      try {
+        const tx = db.transaction("s", "readwrite");
+        tx.objectStore("s").put(new Blob([new Uint8Array(4096)], { type: "audio/mp4" }), "b");
+        tx.oncomplete = () => { db.close(); indexedDB.deleteDatabase("ibk-sim-probe"); end("Blob write committed OK"); };
+        tx.onabort = () => end(`Blob write FAILED ${tx.error && tx.error.name}`);
+      } catch (e) {
+        end(`transaction threw ${e && e.name}`);
+      }
+    };
+  } catch (e) {
+    end(`open threw ${e && e.name}`);
+  }
+};
+
+const READ_PAGE = () => ({
+  report: document.querySelector("#storage-diagnostics pre")?.textContent ?? "(no report panel)",
+  notice: document.querySelector("#storage-notice")?.textContent ?? null,
+  bootGate: !!document.querySelector("#boot-gate"),
+  bootOops: document.querySelector("#boot-oops")?.textContent ?? null,
+  hook: typeof window.__ibeetkidz_storagecheck__ === "object",
+  tempo: window.__ibeetkidz_storagecheck__?.tempo?.() ?? null,
+});
+
+const results = [];
+const browser = await remote({
+  hostname: "127.0.0.1",
+  port: 4723,
+  logLevel: "warn",
+  connectionRetryTimeout: 900_000,
+  capabilities: {
+    platformName: "iOS",
+    browserName: "Safari",
+    "appium:automationName": "XCUITest",
+    "appium:udid": udid,
+    "appium:nativeWebTap": true,
+    "appium:wdaLaunchTimeout": 900_000,
+    "appium:wdaConnectionTimeout": 900_000,
+    "appium:newCommandTimeout": 600,
+    "appium:safariIgnoreFraudWarning": true,
+  },
+});
+await browser.setTimeout({ script: 20_000 });
+
+async function shot(name) {
+  try { await browser.saveScreenshot(`${outDir}/${name}.png`); } catch (e) { console.warn("screenshot", name, e.message); }
+}
+
+async function startGame(tag) {
+  const button = await browser.$("#boot-button");
+  await button.waitForDisplayed({ timeout: 60_000 });
+  await shot(`${tag}-1-boot`);
+  await button.click(); // nativeWebTap: a real touch, so audio may start
+  await browser.waitUntil(async () => {
+    const page = await browser.execute(READ_PAGE);
+    return !page.bootGate || page.bootOops;
+  }, { timeout: 60_000, interval: 500 });
+  await browser.pause(1500);
+  await shot(`${tag}-2-started`);
+  return browser.execute(READ_PAGE);
+}
+
+for (const base of targets) {
+  const tag = base.includes("localhost") ? "branch" : "live";
+  const entry = { target: base, steps: {} };
+  results.push(entry);
+  try {
+    await browser.url(`${base}?storagecheck`);
+    entry.steps.rawProbe = JSON.parse(await browser.executeAsync(RAW_PROBE));
+    entry.steps.afterStart = await startGame(tag);
+    if (entry.steps.afterStart.hook) {
+      await browser.execute(() => window.__ibeetkidz_storagecheck__.edit());
+      await browser.pause(3000);
+      entry.steps.afterEdit = await browser.execute(READ_PAGE);
+      await shot(`${tag}-3-after-edit`);
+      await browser.url(`${base}?storagecheck`);
+      entry.steps.afterReload = await startGame(`${tag}-reload`);
+    } else {
+      entry.steps.afterEdit = "this build has no ?storagecheck edit hook; START path only";
+    }
+  } catch (e) {
+    entry.error = String(e && e.stack || e);
+    await shot(`${tag}-error`);
+  }
+  console.log(JSON.stringify(entry, null, 2));
+}
+
+writeFileSync(`${outDir}/report.json`, JSON.stringify(results, null, 2));
+await browser.deleteSession();
+if (results.some((r) => r.error)) process.exit(1);

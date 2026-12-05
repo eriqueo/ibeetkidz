@@ -28,7 +28,7 @@ import {
   initHistory,
   reduce,
 } from "../core/project-state.ts";
-import type { Command, Project } from "../core/types.ts";
+import { MAX_BPM, type Command, type Project } from "../core/types.ts";
 import { lostBy, offersUndo } from "../core/undoable.ts";
 import { commandHistoryPolicy } from "../core/command-policy.ts";
 import type { KidMessage } from "../core/project-schema.ts";
@@ -41,7 +41,12 @@ import type { FocusState } from "../game/input/focus-navigator.ts";
 import { melodyVoices } from "../game/instrument-station.ts";
 import type Phaser from "phaser";
 import { attachPerfProbe } from "./perf-probe.ts";
-import { recordStorageResult, StorageDiagnosticReport, type StorageStep } from "./storage-diagnostics.tsx";
+import {
+  latestStorageFailure,
+  recordStorageResult,
+  StorageDiagnosticReport,
+  type StorageStep,
+} from "./storage-diagnostics.tsx";
 
 // ── Singletons (one per page load) ──────────────────────────────────────────
 const toneSound = new ToneSoundPort();
@@ -187,6 +192,8 @@ declare global {
     __ibeetkidz_test__?: TestBridge;
     /** Production audio-health probe (see below) — read-only, opt-in. */
     __ibeetkidz_audio__?: { diag: () => ReturnType<ToneSoundPort["getAudioDiag"]> };
+    /** `?storagecheck` edit hook for the iPad-simulator check (see below). */
+    __ibeetkidz_storagecheck__?: { edit: () => void; tempo: () => number };
   }
 }
 if (import.meta.env.DEV && typeof window !== "undefined") {
@@ -236,6 +243,22 @@ if (
   new URLSearchParams(window.location.search).has("audiodiag")
 ) {
   window.__ibeetkidz_audio__ = { diag: () => toneSound.getAudioDiag() };
+}
+
+// `?storagecheck` only: lets the iPad-simulator check make the "one edit" of
+// the report's instructions without driving the game canvas. The edit goes
+// through the same dispatch and autosave a finger tap does.
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("storagecheck")
+) {
+  window.__ibeetkidz_storagecheck__ = {
+    edit: () => {
+      const bpm = getProject().tempoBpm;
+      dispatch({ type: "setTempo", bpm: bpm < MAX_BPM ? bpm + 1 : bpm - 1 });
+    },
+    tempo: () => getProject().tempoBpm,
+  };
 }
 
 // `?perf`: the field recorder for lag that only happens on a real device. A
@@ -458,6 +481,39 @@ export function probeEnvironment(): BootProbe {
   return { audio: hasAudioContext(), storage: storageReachable() };
 }
 
+const BLOB_PROBE_ID = "ibeetkidz:probe";
+const BLOB_PROBE_TIMEOUT_MS = 5000;
+
+/** Prove the recording store can really commit a Blob, not just that
+ *  `indexedDB` exists. Runs after audio has started (it must not delay the
+ *  START gesture) and only records the outcome: songs live in localStorage, so
+ *  a broken recording store is reported when a recording actually fails to
+ *  save, not before. A hung open (a known WebKit failure) counts as failed. */
+export async function probeBlobStore(): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error("no answer from IndexedDB");
+      err.name = "Timeout";
+      reject(err);
+    }, BLOB_PROBE_TIMEOUT_MS);
+  });
+  try {
+    await Promise.race([
+      (async () => {
+        await storage.putBlob(BLOB_PROBE_ID, new Blob([new Uint8Array(16)]));
+        await storage.deleteBlob(BLOB_PROBE_ID);
+      })(),
+      timeout,
+    ]);
+    recordStorageResult("probe-indexeddb");
+  } catch (err) {
+    recordStorageResult("probe-indexeddb", err);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function runPersistPass(): Promise<void> {
   if (autosaveTimer) {
     clearTimeout(autosaveTimer);
@@ -500,16 +556,23 @@ async function runPersistPass(): Promise<void> {
     await storage.saveProject(project, snapshot);
     recordStorageResult(step);
     const liveSnapshot = store.getSnapshot();
+    if (liveSnapshot === snapshot) hasUnsavedChanges = false;
+    blockedNoticeDismissed = false;
+    if (storageTrouble?.kind === "blocked") emitStorageTrouble(null);
+    // Housekeeping after the song is stored. It is not part of saving, so a
+    // failure here must not tell the kid their song wasn't kept.
+    step = "after-save";
     const liveRetained = reachableBlobIds(liveSnapshot, [liveSnapshot.present]);
     for (const id of persistedBlobIds) {
       if (!liveRetained.has(id)) persistedBlobIds.delete(id);
     }
     sound.pruneRecordings?.(liveRetained);
-    if (liveSnapshot === snapshot) hasUnsavedChanges = false;
-    blockedNoticeDismissed = false;
-    if (storageTrouble?.kind === "blocked") emitStorageTrouble(null);
   } catch (err) {
     recordStorageResult(step, err);
+    if (step === "after-save") {
+      console.warn("cleanup after a successful save failed", err);
+      return;
+    }
     hasUnsavedChanges = true;
     // Autosave fires on a timer; it must never take the app down. Record the
     // failure instead so the kid finds out that saving stopped working.
@@ -725,10 +788,14 @@ const StorageNotice: FC = () => {
   const trouble = useStorageTrouble();
   if (!trouble) return null;
   const copy = trouble.copy;
+  // The grown-up line: which operation failed and the browser's error name, so
+  // a screenshot of the notice is enough to diagnose it.
+  const why = trouble.kind === "save" ? null : latestStorageFailure();
   return (
     <div id="storage-notice" role="alert">
       <p className="storage-notice-title">{copy.title}</p>
       <p className="storage-notice-body">{copy.body}</p>
+      {why && <p className="storage-notice-why">For grown-ups: {why}</p>}
       <button type="button" autoFocus onClick={() => {
         if (storageTrouble?.kind === "blocked") blockedNoticeDismissed = true;
         const wasFull = storageTrouble?.kind === "full";

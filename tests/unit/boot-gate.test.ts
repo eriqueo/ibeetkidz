@@ -231,6 +231,32 @@ describe("BootGate failure paths", () => {
     expect(container.querySelector("#storage-notice")).not.toBeNull();
   });
 
+  it("the save warning names the failed operation and the browser's error", async () => {
+    vi.spyOn(LocalStoragePort.prototype, "saveProject").mockRejectedValue(
+      new StorageError("unavailable", "storage denied", {
+        cause: new DOMException("private words", "SecurityError"),
+      }),
+    );
+    await mount(createElement("span", null));
+    await act(async () => { api?.save(); });
+    const notice = container.querySelector("#storage-notice")?.textContent ?? "";
+    expect(notice).toContain(
+      "For grown-ups: save-project failed: StorageError (unavailable) → SecurityError (18)",
+    );
+    expect(notice).not.toContain("private words");
+  });
+
+  it("a cleanup failure after a successful save does not say the song wasn't kept", async () => {
+    vi.spyOn(LocalStoragePort.prototype, "saveProject").mockResolvedValue(undefined);
+    vi.spyOn(ToneSoundPort.prototype, "pruneRecordings").mockImplementation(() => {
+      throw new Error("cleanup broke");
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await mount(createElement("span", null));
+    await act(async () => { api?.save(); });
+    expect(container.querySelector("#storage-notice")).toBeNull();
+  });
+
   it("a rejected engine.start() leaves a working retry, not a dead button", async () => {
     const started = vi.fn();
     const start = vi

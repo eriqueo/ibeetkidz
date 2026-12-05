@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState, type FC } from "react";
 import {
   useApp,
   loadLast,
+  probeBlobStore,
   probeEnvironment,
   reportStorageTrouble,
 } from "../app/context.tsx";
@@ -37,6 +38,7 @@ export const BootGate: FC<{ onStarted: () => void }> = ({ onStarted }) => {
       if (!probe.audio) throw new Error("no AudioContext in this browser");
       await engine.start(); // resume context + load builtins
       engine.setQuantize("beat"); // everything lands on the beat by default
+      void probeBlobStore(); // after audio, so it never delays the START gesture
     } catch {
       phaseRef.current = "failed";
       setPhase("failed");
