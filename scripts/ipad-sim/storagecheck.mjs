@@ -36,14 +36,24 @@ const RAW_PROBE = () => {
     req.onerror = () => end(`open FAILED ${req.error && req.error.name}`);
     req.onsuccess = () => {
       const db = req.result;
-      try {
-        const tx = db.transaction("s", "readwrite");
-        tx.objectStore("s").put(new Blob([new Uint8Array(4096)], { type: "audio/mp4" }), "b");
-        tx.oncomplete = () => { db.close(); indexedDB.deleteDatabase("ibk-sim-probe"); end("Blob write committed OK"); };
-        tx.onabort = () => end(`Blob write FAILED ${tx.error && tx.error.name}`);
-      } catch (e) {
-        end(`transaction threw ${e && e.name}`);
-      }
+      // Two separate writes: a Blob value, then the same bytes as an ArrayBuffer.
+      const write = (label, value, next) => {
+        try {
+          const tx = db.transaction("s", "readwrite");
+          tx.objectStore("s").put(value, label);
+          tx.oncomplete = () => next(`${label} write committed OK`);
+          tx.onabort = () => next(`${label} write FAILED ${tx.error && tx.error.name}`);
+        } catch (e) {
+          next(`${label} transaction threw ${e && e.name}`);
+        }
+      };
+      write("Blob", new Blob([new Uint8Array(4096)], { type: "audio/mp4" }), (blobResult) => {
+        write("bytes", new Uint8Array(4096).buffer, (bytesResult) => {
+          db.close();
+          indexedDB.deleteDatabase("ibk-sim-probe");
+          end(`${blobResult}; ${bytesResult}`);
+        });
+      });
     };
   } catch (e) {
     end(`open threw ${e && e.name}`);
@@ -96,6 +106,21 @@ async function startGame(tag) {
   return browser.execute(READ_PAGE);
 }
 
+// The first script on a cold page can land on a document that is then
+// replaced (debugger attach, install reload), so re-run until it answers.
+async function rawProbe() {
+  for (let attempt = 1; ; attempt++) {
+    await browser.execute(RAW_PROBE);
+    const answered = await browser.waitUntil(
+      () => browser.execute(() => typeof window.__ibkSimProbe === "string"),
+      { timeout: 15_000 },
+    ).catch(() => false);
+    if (answered) break;
+    if (attempt === 3) throw new Error("raw probe never answered in 3 tries");
+  }
+  return JSON.parse(await browser.execute(() => window.__ibkSimProbe));
+}
+
 // Best effort: open a Private Browsing tab through Safari's own UI (long-press
 // the tab button, choose "New Private Tab") and repeat START + one edit there.
 async function privatePass(base) {
@@ -116,10 +141,14 @@ async function privatePass(base) {
     }
     if (!out.opened) throw new Error("no New Private Tab menu item found");
     await browser.pause(2000);
+    // First private tab shows a "Locked Private Browsing" sheet over the page.
+    const notNow = await browser.$('-ios predicate string:label == "Not Now"');
+    if (await notNow.isExisting()) await notNow.click();
     const webviews = (await browser.getContexts()).map(String).filter((c) => c.startsWith("WEBVIEW"));
     out.contexts = webviews;
     await browser.switchContext(webviews[webviews.length - 1]);
     await browser.url(`${base}?storagecheck`);
+    out.rawProbe = await rawProbe();
     out.afterStart = await startGame("private");
     await browser.execute(() => window.__ibeetkidz_storagecheck__.edit());
     await browser.pause(3000);
@@ -138,18 +167,7 @@ for (const base of targets) {
   results.push(entry);
   try {
     await browser.url(`${base}?storagecheck`);
-    // The first script on a cold page can land on a document that is then
-    // replaced (debugger attach, install reload), so re-run until it answers.
-    for (let attempt = 1; ; attempt++) {
-      await browser.execute(RAW_PROBE);
-      const answered = await browser.waitUntil(
-        () => browser.execute(() => typeof window.__ibkSimProbe === "string"),
-        { timeout: 15_000 },
-      ).catch(() => false);
-      if (answered) break;
-      if (attempt === 3) throw new Error("raw probe never answered in 3 tries");
-    }
-    entry.steps.rawProbe = JSON.parse(await browser.execute(() => window.__ibkSimProbe));
+    entry.steps.rawProbe = await rawProbe();
     entry.steps.afterStart = await startGame(tag);
     if (entry.steps.afterStart.hook) {
       await browser.execute(() => window.__ibeetkidz_storagecheck__.edit());
@@ -163,7 +181,6 @@ for (const base of targets) {
       await browser.pause(3000);
       entry.steps.afterReloadEdit = await browser.execute(READ_PAGE);
       await shot(`${tag}-reload-3-after-edit`);
-      if (tag === "branch") entry.steps.privateBrowsing = await privatePass(base);
     } else {
       entry.steps.afterEdit = "this build has no ?storagecheck edit hook; START path only";
     }
@@ -173,6 +190,10 @@ for (const base of targets) {
   }
   console.log(JSON.stringify(entry, null, 2));
 }
+
+// Last, so its tab cannot carry over into the normal-window checks above.
+const branch = targets.find((t) => t.includes("localhost"));
+if (branch) results.push({ target: `${branch} (Private Browsing)`, steps: await privatePass(branch) });
 
 writeFileSync(`${outDir}/report.json`, JSON.stringify(results, null, 2));
 await browser.deleteSession();

@@ -286,6 +286,38 @@ function openDb(): Promise<IDBDatabase> {
   return pending;
 }
 
+/** A recording as IndexedDB holds it: raw bytes plus the MIME type. */
+interface StoredRecording {
+  readonly type: string;
+  readonly bytes: ArrayBuffer;
+}
+
+/** Recordings are stored as bytes, never as `Blob` values. iPad Safari in
+ *  Private Browsing (seen on iPadOS 26.5, 2026-12-05) refuses to put a Blob
+ *  into IndexedDB with `UnknownError` while plain bytes store fine, and that
+ *  refusal is what said "I can't save here". The bytes are read before the
+ *  transaction opens, because a transaction commits across an `await`. An
+ *  engine without `Blob.arrayBuffer` keeps the old Blob value. */
+async function toStoredRecording(blob: Blob): Promise<StoredRecording | Blob> {
+  if (typeof blob.arrayBuffer !== "function") return blob;
+  return { type: blob.type, bytes: await blob.arrayBuffer() };
+}
+
+/** Read either shape: bytes written from now on, or a Blob saved by an older
+ *  release. */
+function fromStoredRecording(value: unknown): Blob | null {
+  if (value === undefined || value === null) return null;
+  const stored = value as Partial<StoredRecording>;
+  // Realm-safe ArrayBuffer test: a structured clone may come from another realm.
+  if (
+    Object.prototype.toString.call(stored.bytes) === "[object ArrayBuffer]" &&
+    typeof stored.type === "string"
+  ) {
+    return new Blob([stored.bytes as ArrayBuffer], { type: stored.type });
+  }
+  return value as Blob;
+}
+
 function isInvalidStateError(err: unknown): boolean {
   return (
     (typeof DOMException !== "undefined" &&
@@ -454,7 +486,8 @@ export class LocalStoragePort implements StoragePort {
   async putBlob(id: string, blob: Blob): Promise<void> {
     markPendingBlob(this.ownerId, id);
     try {
-      await tx("readwrite", (store) => store.put(blob, id));
+      const value = await toStoredRecording(blob);
+      await tx("readwrite", (store) => store.put(value, id));
     } catch (err) {
       clearPendingBlobs(this.ownerId, id);
       // Classified, not assumed: this catch also covers `openDb()` rejecting,
@@ -466,10 +499,8 @@ export class LocalStoragePort implements StoragePort {
 
   async getBlob(id: string): Promise<Blob | null> {
     try {
-      const result = await tx<Blob | undefined>("readonly", (store) =>
-        store.get(id),
-      );
-      return result ?? null;
+      const result = await tx<unknown>("readonly", (store) => store.get(id));
+      return fromStoredRecording(result);
     } catch {
       // Bare, and it SURVIVES the "don't swallow" pass on purpose. This is the
       // rehydrate path: `loadLast` calls it once per recorded clip while

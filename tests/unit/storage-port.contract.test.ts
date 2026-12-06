@@ -832,3 +832,54 @@ describe("LocalStoragePort failure classification", () => {
     expect(textOf((await tabA.getBlob("tab-b-inflight"))!)).toBe("new voice");
   });
 });
+
+// iPad Safari in Private Browsing refuses a Blob value in IndexedDB
+// (UnknownError, iPadOS 26.5 simulator, 2026-12-05) but stores bytes. jsdom's
+// Blob has no bytes, so a Blob-shaped stand-in carries them here.
+describe("LocalStoragePort keeps recordings as bytes", () => {
+  async function rawStore(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest): Promise<unknown> {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open(REAL_DB, 1);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const request = run(db.transaction(REAL_STORE, mode).objectStore(REAL_STORE));
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  beforeEach(async () => {
+    await makeRealHarness();
+  });
+
+  it("stores bytes and a type, never a Blob, and returns a Blob", async () => {
+    const bytes = new TextEncoder().encode("a kid singing");
+    const recording = {
+      type: "audio/mp4",
+      size: bytes.byteLength,
+      arrayBuffer: async () => bytes.buffer.slice(0),
+    } as unknown as Blob;
+    const port = new LocalStoragePort();
+    await port.putBlob("buf-bytes", recording);
+
+    const raw = (await rawStore("readonly", (s) => s.get("buf-bytes"))) as { type: string; bytes: ArrayBuffer };
+    expect(raw.type).toBe("audio/mp4");
+    expect(new TextDecoder().decode(raw.bytes)).toBe("a kid singing");
+
+    const back = await port.getBlob("buf-bytes");
+    expect(back?.type).toBe("audio/mp4");
+    expect(back?.size).toBe(bytes.byteLength);
+  });
+
+  it("still reads a recording an older release stored as a Blob value", async () => {
+    await rawStore("readwrite", (s) => s.put(blobOf("old take"), "buf-old"));
+    const back = await new LocalStoragePort().getBlob("buf-old");
+    expect(textOf(back as Blob)).toBe("old take");
+  });
+});
