@@ -96,6 +96,42 @@ async function startGame(tag) {
   return browser.execute(READ_PAGE);
 }
 
+// Best effort: open a Private Browsing tab through Safari's own UI (long-press
+// the tab button, choose "New Private Tab") and repeat START + one edit there.
+async function privatePass(base) {
+  const out = {};
+  try {
+    await browser.switchContext("NATIVE_APP");
+    writeFileSync(`${outDir}/safari-native-tree.xml`, await browser.getPageSource());
+    const buttons = await browser.$$('-ios predicate string:type == "XCUIElementTypeButton" AND (label CONTAINS[c] "tab" OR name CONTAINS[c] "tab")');
+    for (const button of buttons) {
+      await browser.execute("mobile: touchAndHold", { elementId: await button.elementId, duration: 1.5 });
+      const item = await browser.$('-ios predicate string:label == "New Private Tab"');
+      if (await item.isExisting()) {
+        await item.click();
+        out.opened = `via ${await button.getAttribute("name")}`;
+        break;
+      }
+      await browser.execute("mobile: tap", { x: 5, y: 400 }).catch(() => {}); // dismiss any menu
+    }
+    if (!out.opened) throw new Error("no New Private Tab menu item found");
+    await browser.pause(2000);
+    const webviews = (await browser.getContexts()).map(String).filter((c) => c.startsWith("WEBVIEW"));
+    out.contexts = webviews;
+    await browser.switchContext(webviews[webviews.length - 1]);
+    await browser.url(`${base}?storagecheck`);
+    out.afterStart = await startGame("private");
+    await browser.execute(() => window.__ibeetkidz_storagecheck__.edit());
+    await browser.pause(3000);
+    out.afterEdit = await browser.execute(READ_PAGE);
+    await shot("private-3-after-edit");
+  } catch (e) {
+    out.error = String(e && e.message || e);
+    await shot("private-error");
+  }
+  return out;
+}
+
 for (const base of targets) {
   const tag = base.includes("localhost") ? "branch" : "live";
   const entry = { target: base, steps: {} };
@@ -113,6 +149,12 @@ for (const base of targets) {
       await shot(`${tag}-3-after-edit`);
       await browser.url(`${base}?storagecheck`);
       entry.steps.afterReload = await startGame(`${tag}-reload`);
+      await browser.pause(15_000); // let a slow IndexedDB answer arrive
+      await browser.execute(() => window.__ibeetkidz_storagecheck__.edit());
+      await browser.pause(3000);
+      entry.steps.afterReloadEdit = await browser.execute(READ_PAGE);
+      await shot(`${tag}-reload-3-after-edit`);
+      if (tag === "branch") entry.steps.privateBrowsing = await privatePass(base);
     } else {
       entry.steps.afterEdit = "this build has no ?storagecheck edit hook; START path only";
     }

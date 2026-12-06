@@ -490,22 +490,16 @@ const BLOB_PROBE_TIMEOUT_MS = 5000;
  *  a broken recording store is reported when a recording actually fails to
  *  save, not before. A hung open (a known WebKit failure) counts as failed. */
 export async function probeBlobStore(): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      const err = new Error("no answer from IndexedDB");
-      err.name = "Timeout";
-      reject(err);
-    }, BLOB_PROBE_TIMEOUT_MS);
-  });
+  // A slow answer is recorded as a Timeout, then overwritten by the real
+  // outcome if one arrives, so the report tells "slow" from "hung".
+  const timer = setTimeout(() => {
+    const err = new Error("no answer from IndexedDB");
+    err.name = "Timeout";
+    recordStorageResult("probe-indexeddb", err);
+  }, BLOB_PROBE_TIMEOUT_MS);
   try {
-    await Promise.race([
-      (async () => {
-        await storage.putBlob(BLOB_PROBE_ID, new Blob([new Uint8Array(16)]));
-        await storage.deleteBlob(BLOB_PROBE_ID);
-      })(),
-      timeout,
-    ]);
+    await storage.putBlob(BLOB_PROBE_ID, new Blob([new Uint8Array(16)]));
+    await storage.deleteBlob(BLOB_PROBE_ID);
     recordStorageResult("probe-indexeddb");
   } catch (err) {
     recordStorageResult("probe-indexeddb", err);
