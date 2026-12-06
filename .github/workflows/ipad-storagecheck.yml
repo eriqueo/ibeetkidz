@@ -3,12 +3,11 @@ name: ipad-storagecheck
 # Real iPad Safari without an iPad: boots Xcode's iPad simulator, opens the game
 # with ?storagecheck, taps START with a real touch, makes one edit, reloads, and
 # uploads screenshots plus the storage report. Covers this commit's build
-# (served on the runner's localhost) and the live GitHub Pages release.
+# (served on the runner's localhost), the live GitHub Pages release, and the
+# build again in a Private Browsing tab.
 # Cannot cover Brave Shields or other third-party browser settings.
 
 on:
-  push:
-    branches: [ipad-sim-storage] # TEMP: remove before merge
   workflow_dispatch:
     inputs:
       target:
