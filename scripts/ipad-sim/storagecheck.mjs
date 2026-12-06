@@ -96,11 +96,17 @@ async function startGame(tag) {
   const button = await browser.$("#boot-button");
   await button.waitForDisplayed({ timeout: 60_000 });
   await shot(`${tag}-1-boot`);
-  await button.click(); // nativeWebTap: a real touch, so audio may start
-  await browser.waitUntil(async () => {
-    const page = await browser.execute(READ_PAGE);
-    return !page.bootGate || page.bootOops;
-  }, { timeout: 60_000, interval: 500 });
+  // nativeWebTap: a real touch, so audio may start. The simulator sometimes
+  // drops a tap, so tap again while the gate is still up.
+  for (let attempt = 1; ; attempt++) {
+    await button.click();
+    const started = await browser.waitUntil(async () => {
+      const page = await browser.execute(READ_PAGE);
+      return !page.bootGate || page.bootOops;
+    }, { timeout: 20_000, interval: 500 }).catch(() => false);
+    if (started) break;
+    if (attempt === 3) throw new Error("START did not respond to 3 taps");
+  }
   await browser.pause(1500);
   await shot(`${tag}-2-started`);
   return browser.execute(READ_PAGE);
@@ -142,8 +148,8 @@ async function privatePass(base) {
     if (!out.opened) throw new Error("no New Private Tab menu item found");
     await browser.pause(2000);
     // First private tab shows a "Locked Private Browsing" sheet over the page.
-    const notNow = await browser.$('-ios predicate string:label == "Not Now"');
-    if (await notNow.isExisting()) await notNow.click();
+    const notNow = await browser.$$('-ios predicate string:label == "Not Now"');
+    if (notNow.length > 0) await notNow[0].click();
     const webviews = (await browser.getContexts()).map(String).filter((c) => c.startsWith("WEBVIEW"));
     out.contexts = webviews;
     await browser.switchContext(webviews[webviews.length - 1]);
