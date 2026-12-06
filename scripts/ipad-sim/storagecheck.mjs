@@ -138,8 +138,17 @@ for (const base of targets) {
   results.push(entry);
   try {
     await browser.url(`${base}?storagecheck`);
-    await browser.execute(RAW_PROBE);
-    await browser.waitUntil(() => browser.execute(() => typeof window.__ibkSimProbe === "string"), { timeout: 15_000 });
+    // The first script on a cold page can land on a document that is then
+    // replaced (debugger attach, install reload), so re-run until it answers.
+    for (let attempt = 1; ; attempt++) {
+      await browser.execute(RAW_PROBE);
+      const answered = await browser.waitUntil(
+        () => browser.execute(() => typeof window.__ibkSimProbe === "string"),
+        { timeout: 15_000 },
+      ).catch(() => false);
+      if (answered) break;
+      if (attempt === 3) throw new Error("raw probe never answered in 3 tries");
+    }
     entry.steps.rawProbe = JSON.parse(await browser.execute(() => window.__ibkSimProbe));
     entry.steps.afterStart = await startGame(tag);
     if (entry.steps.afterStart.hook) {
