@@ -11,7 +11,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 const [, , udid, outDir, ...targets] = process.argv;
 mkdirSync(outDir, { recursive: true });
 
-const RAW_PROBE = (done) => {
+// Starts in the page and leaves its answer on window.__ibkSimProbe; polled below.
+const RAW_PROBE = () => {
+  const done = (value) => { window.__ibkSimProbe = value; };
   const out = { origin: location.origin, ua: navigator.userAgent, secure: isSecureContext };
   let finished = false;
   const finish = () => {
@@ -75,7 +77,6 @@ const browser = await remote({
     "appium:safariIgnoreFraudWarning": true,
   },
 });
-await browser.setTimeout({ script: 20_000 });
 
 async function shot(name) {
   try { await browser.saveScreenshot(`${outDir}/${name}.png`); } catch (e) { console.warn("screenshot", name, e.message); }
@@ -101,7 +102,9 @@ for (const base of targets) {
   results.push(entry);
   try {
     await browser.url(`${base}?storagecheck`);
-    entry.steps.rawProbe = JSON.parse(await browser.executeAsync(RAW_PROBE));
+    await browser.execute(RAW_PROBE);
+    await browser.waitUntil(() => browser.execute(() => typeof window.__ibkSimProbe === "string"), { timeout: 15_000 });
+    entry.steps.rawProbe = JSON.parse(await browser.execute(() => window.__ibkSimProbe));
     entry.steps.afterStart = await startGame(tag);
     if (entry.steps.afterStart.hook) {
       await browser.execute(() => window.__ibeetkidz_storagecheck__.edit());

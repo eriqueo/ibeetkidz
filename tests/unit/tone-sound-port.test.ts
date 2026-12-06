@@ -390,6 +390,22 @@ describe("ToneSoundPort Workshop lane updates", () => {
     expect(port.getAudioDiag().samplePlayers).toBe(1);
   });
 
+  it("an audible edit to one lane rebuilds only that lane", async () => {
+    const port = new ToneSoundPort();
+    await port.resume();
+    const clip = snappedClip();
+    await port.prepareClip(clip);
+    port.updateLoopSchedule(plan(step("keep", clip), step("edit", clip)));
+    const editRepeat = h.repeats.length;
+    const keepRepeat = editRepeat - 1;
+    const clearedBefore = h.clearedRepeats.length;
+
+    port.updateLoopSchedule(plan(step("keep", clip), step("edit", clip, { volume: 0.4 })));
+
+    expect(h.clearedRepeats.slice(clearedBefore)).toEqual([editRepeat]);
+    expect(h.clearedRepeats).not.toContain(keepRepeat);
+  });
+
   it("cannot register a late-decoded step after its lane has been removed", async () => {
     const port = new ToneSoundPort();
     await port.resume();
