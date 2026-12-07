@@ -26,18 +26,6 @@ export interface ScrollView {
   readonly barWidth: number;
 }
 
-/** One bar of song, placed on screen. */
-export interface BarSlot {
-  /** Bars since the ride started — grows without bound. */
-  readonly absBar: number;
-  /** Which car of the song this is, 0..totalBars-1. */
-  readonly songBar: number;
-  /** Screen x of this bar's leading (left) edge. */
-  readonly x: number;
-  /** Screen x of this bar's centre — where its car is drawn. */
-  readonly centreX: number;
-}
-
 /** Screen x of the playhead. */
 export function playheadX(view: ScrollView): number {
   return view.width * clamp01(view.playhead);
@@ -57,35 +45,6 @@ export function songBarOf(absBar: number, totalBars: number): number {
 /** Screen x of the leading edge of `absBar`, at song position `pos` (in bars). */
 export function barEdgeX(absBar: number, pos: number, view: ScrollView): number {
   return playheadX(view) + (absBar - pos) * view.barWidth;
-}
-
-/**
- * Every bar with any part of itself on screen, left to right, with one bar of
- * bleed at each end so a car entering or leaving is never popped into being.
- */
-export function visibleBars(
-  pos: number,
-  totalBars: number,
-  view: ScrollView,
-): BarSlot[] {
-  const bw = view.barWidth;
-  if (!(bw > 0) || !Number.isFinite(pos)) return [];
-  const head = playheadX(view);
-  // Solve barEdgeX(b) within [-2*bw, width + bw] for b.
-  const first = Math.floor(pos - (head + 2 * bw) / bw);
-  const last = Math.ceil(pos + (view.width - head + bw) / bw);
-  const out: BarSlot[] = [];
-  for (let b = first; b <= last; b++) {
-    const x = barEdgeX(b, pos, view);
-    if (x > view.width + bw || x < -2 * bw) continue;
-    out.push({
-      absBar: b,
-      songBar: songBarOf(b, totalBars),
-      x,
-      centreX: x + bw / 2,
-    });
-  }
-  return out;
 }
 
 /** The bar currently under the playhead. */

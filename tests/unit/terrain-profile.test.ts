@@ -4,9 +4,7 @@ import {
   HILL_PEAK,
   carPose,
   groundDrop,
-  isWeather,
   liftSamples,
-  railAngle,
   railLift,
   railSlope,
   supportSpanAtBar,
@@ -65,22 +63,10 @@ describe("a hill is actually a hill", () => {
     }
   });
 
-  it("tilts the train nose-up climbing and nose-down descending", () => {
-    // Phaser rotation is clockwise-positive with y growing downward.
-    expect(railAngle(4.4, hill, 640)).toBeLessThan(0);
-    expect(railAngle(5.6, hill, 640)).toBeGreaterThan(0);
-  });
-
-  it("a wider bar makes the same hill gentler", () => {
-    expect(Math.abs(railAngle(4.4, hill, 1600)))
-      .toBeLessThan(Math.abs(railAngle(4.4, hill, 400)));
-  });
-
   it("survives a degenerate span instead of dividing by zero", () => {
     const flat: TerrainSpan = { kind: "hill", startBar: 4, endBar: 4 };
     expect(railLift(4, flat)).toBe(0);
     expect(railSlope(4, flat)).toBe(0);
-    expect(railAngle(4, hill, 0)).toBe(0);
   });
 });
 
@@ -122,12 +108,6 @@ describe("rain is weather, not ground", () => {
     expect(railLift(5, rain)).toBe(0);
     expect(groundDrop(5, rain)).toBe(0);
   });
-
-  it("is the only one classed as weather", () => {
-    expect(isWeather("rain")).toBe(true);
-    expect(isWeather("hill")).toBe(false);
-    expect(isWeather("bridge")).toBe(false);
-  });
 });
 
 describe("the drawn silhouette and the physics are the same curve", () => {
@@ -146,17 +126,6 @@ describe("the drawn silhouette and the physics are the same curve", () => {
     expect(s[0]).toBeCloseTo(0);
     expect(s.at(-1)).toBeCloseTo(0);
     expect(Math.max(...s)).toBeCloseTo(HILL_PEAK, 0);
-  });
-});
-
-describe("level ground really is zero", () => {
-  it("never returns -0, which is not === 0 under Object.is", () => {
-    for (const span of [null, bridge, rain, hill]) {
-      for (const b of [3.5, 4, 5, 6, 6.5]) {
-        const a = railAngle(b, span, 640);
-        if (a === 0) expect(Object.is(a, 0)).toBe(true);
-      }
-    }
   });
 });
 

@@ -7,7 +7,6 @@ import {
   dispatch,
   activeLayers,
   activePart,
-  carAtBar,
   liveTrain,
   songBars,
   emptyProject,
@@ -1002,16 +1001,13 @@ describe("train assembly (the Yard)", () => {
     expect(new Set(numbers).size).toBe(numbers.length);
   });
 
-  it("songBars / carAtBar / liveTrain walk the assembled train (one bar per slot)", () => {
+  it("songBars / liveTrain walk the assembled train (one bar per slot)", () => {
     let s = threeCarLibrary(); // train = [default car's slot]
     const car1 = s.parts[0]!.id;
     s = reduce(s, { type: "addToTrain", instanceId: "i2", partId: "car-2" });
     s = reduce(s, { type: "addToTrain", instanceId: "i3", partId: "car-3" });
     expect(songBars(s)).toBe(3);
     expect(liveTrain(s).map((c) => c.partId)).toEqual([car1, "car-2", "car-3"]);
-    expect(carAtBar(s, 0)).toEqual({ index: 0, car: s.train[0], startBar: 0 });
-    expect(carAtBar(s, 2)).toEqual({ index: 2, car: s.train[2], startBar: 2 });
-    expect(carAtBar(s, 3)).toBeNull();
   });
 
   it("liveTrain ignores slots pointing at a removed car", () => {

@@ -15,7 +15,7 @@ import {
   type BuiltinSound,
   type DrumKind,
 } from "../core/sound-catalog.ts";
-import { voiceBufferId, type InstrumentId } from "../core/instruments.ts";
+import { DEFAULT_INSTRUMENT, voiceBufferId, type InstrumentId } from "../core/instruments.ts";
 import {
   clamp01,
   expandCrazy,
@@ -35,7 +35,7 @@ import {
   seededNoise,
   setAudioSession,
 } from "./audio-buffer-ops.ts";
-import { gridSubdivision, type QuantizeGrid } from "../core/quantize.ts";
+import { gridSubdivision, shouldQuantize, type QuantizeGrid } from "../core/quantize.ts";
 import {
   NEUTRAL_TERRAIN,
   clampSend,
@@ -1281,9 +1281,9 @@ export class ToneSoundPort implements SoundPort {
    *  snap grid is set; otherwise start it immediately. A small near-boundary
    *  guard avoids an audible stall when the next grid line is essentially now. */
   private startQuantized(player: Tone.Player): void {
-    const subdivision = gridSubdivision(this.quantizeGrid);
     const transport = this.liveTransport;
-    if (subdivision === null || transport.state !== "started") {
+    const subdivision = gridSubdivision(this.quantizeGrid);
+    if (!shouldQuantize(this.quantizeGrid, transport.state === "started") || subdivision === null) {
       player.start();
       return;
     }
@@ -1305,7 +1305,7 @@ export class ToneSoundPort implements SoundPort {
     if (bufId !== null) {
       const sample = this.voiceSample(bufId);
       if (sample) return new Tone.Sampler({ urls: { C4: sample }, context: this.liveCtx });
-      return makeMelodyVoice("soft", this.liveCtx); // buffer not ready → still make sound
+      return makeMelodyVoice(DEFAULT_INSTRUMENT, this.liveCtx); // buffer not ready → still make sound
     }
     // Keep the melody playable on browsers that cannot load audio worklets.
     const voice = instrument === "guitar" && !this.toneWorkletsReady ? "pluck" : instrument;

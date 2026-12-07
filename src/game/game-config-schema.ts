@@ -152,10 +152,6 @@ export const TUNABLES: readonly Tunable[] = [
   ...STATION_SHEETS,
 ];
 
-/** The tunables under one top-level section, e.g. "stations". */
-export function tunablesIn(section: string): readonly Tunable[] {
-  return TUNABLES.filter((t) => t.path.startsWith(`${section}.`));
-}
 
 /** The sheet for one station: the facts the config holds about it. */
 export interface StationSheet {

@@ -8,7 +8,6 @@ import {
   songBarOf,
   terrainSpanX,
   travelPx,
-  visibleBars,
   wheelAngle,
   type ScrollView,
 } from "../../src/game/track-scroll.ts";
@@ -61,50 +60,6 @@ describe("bar placement", () => {
     expect(barAtPlayhead(4.0)).toBe(4);
     expect(barAtPlayhead(4.99)).toBe(4);
     expect(barAtPlayhead(5.0)).toBe(5);
-  });
-});
-
-describe("visibleBars", () => {
-  it("covers the screen with no gap and no overlap", () => {
-    const slots = visibleBars(4.37, 4, VIEW);
-    expect(slots.length).toBeGreaterThan(0);
-    for (let i = 1; i < slots.length; i++) {
-      expect(slots[i]!.absBar).toBe(slots[i - 1]!.absBar + 1);
-      expect(slots[i]!.x).toBeCloseTo(slots[i - 1]!.x + VIEW.barWidth);
-    }
-  });
-
-  it("spans the full width plus bleed at both ends", () => {
-    const slots = visibleBars(4.37, 4, VIEW);
-    expect(slots[0]!.x).toBeLessThanOrEqual(0);
-    expect(slots.at(-1)!.x + VIEW.barWidth).toBeGreaterThanOrEqual(VIEW.width);
-  });
-
-  it("keeps cycling the song's bars as the ride goes on", () => {
-    const slots = visibleBars(9.5, 3, VIEW);
-    for (const s of slots) {
-      expect(s.songBar).toBe(((s.absBar % 3) + 3) % 3);
-      expect(s.songBar).toBeGreaterThanOrEqual(0);
-      expect(s.songBar).toBeLessThan(3);
-    }
-  });
-
-  it("centres a car in its own bar", () => {
-    for (const s of visibleBars(2.2, 4, VIEW)) {
-      expect(s.centreX).toBeCloseTo(s.x + VIEW.barWidth / 2);
-    }
-  });
-
-  it("returns nothing rather than looping forever on a degenerate view", () => {
-    expect(visibleBars(1, 4, { ...VIEW, barWidth: 0 })).toEqual([]);
-    expect(visibleBars(Number.NaN, 4, VIEW)).toEqual([]);
-  });
-
-  it("is stable in count as the song scrolls (no popping in and out)", () => {
-    const counts = new Set<number>();
-    for (let p = 0; p < 4; p += 0.05) counts.add(visibleBars(p, 4, VIEW).length);
-    // At most one bar of difference across a whole lap.
-    expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
   });
 });
 

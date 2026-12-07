@@ -63,11 +63,6 @@ export function captureErrors(target: Window = window): void {
   target.addEventListener("unhandledrejection", (e) => remember("rejection", e.reason));
 }
 
-/** What has been captured so far, oldest first. */
-export function capturedErrors(): readonly CapturedError[] {
-  return captured;
-}
-
 /** Read every probe the scene has, each guarded. The key is the probe name;
  *  the value is what it returned, or `{ error }` when reading it threw. */
 export function describeScene(scene: unknown): Record<string, unknown> {

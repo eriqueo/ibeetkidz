@@ -47,7 +47,7 @@ migrates pre-v2 saves (expands `arrangement` repeats → flat slots) and derives
 inversion). **This is a decided architecture, not an accident — see
 `PROJECT_CHARTER.md` §2.5 "The Transport Is The Clock" before touching
 `TrackScene` or `AudioEngine`.** Selectors:
-`liveTrain`/`songBars`/`carAtBar`/`partForCar`.
+`liveTrain`/`songBars`/`partForCar`.
 
 - **Workshop** (`WorkshopScene`, base plate `bg-workshop-interior`): three zones — top
   nav bar / native open-car field / transport bottom bar — with **all static

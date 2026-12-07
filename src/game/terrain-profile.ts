@@ -11,7 +11,7 @@
 //   1. the ground/mound TEXTURE is generated from it (greybox today, and the
 //      art brief later is simply "match this silhouette"),
 //   2. the train's HEIGHT at any point is `railLift` at that point,
-//   3. the train's TILT is `railSlope`, the same curve differentiated.
+//   3. the train's TILT is `railLift` sampled under each wheel (`carPose`).
 //
 // That is what makes the art swap safe: replace the picture, keep the profile,
 // and the train still lands on the drawn surface. If a sprite is ever drawn from
@@ -88,23 +88,6 @@ export function railSlope(atBar: number, span: TerrainSpan | null): number {
   return (Math.PI * Math.sin(2 * Math.PI * u) * HILL_PEAK) / len;
 }
 
-/**
- * The angle a vehicle should sit at, in radians, given the slope and how many
- * px wide a bar is. Phaser rotation is clockwise-positive and screen y grows
- * downward, so a RISING surface needs a negative rotation to put the nose up.
- */
-export function railAngle(
-  atBar: number,
-  span: TerrainSpan | null,
-  barWidthPx: number,
-): number {
-  if (!(barWidthPx > 0)) return 0;
-  const angle = -Math.atan(railSlope(atBar, span) / barWidthPx);
-  // Normalize -0 to 0. Negating atan(0) yields -0, and `Object.is(-0, 0)` is
-  // false, so "level ground" would fail an equality check against 0 forever.
-  return angle === 0 ? 0 : angle;
-}
-
 /** Px the GROUND falls away at `atBar` — non-zero only under a bridge. */
 export function groundDrop(atBar: number, span: TerrainSpan | null): number {
   if (!span || span.kind !== "bridge") return 0;
@@ -115,11 +98,6 @@ export function groundDrop(atBar: number, span: TerrainSpan | null): number {
   const shoulder = 0.12;
   const ramp = Math.min(1, Math.min(u, 1 - u) / shoulder);
   return ramp * BRIDGE_GAP;
-}
-
-/** Is this terrain weather rather than ground? Rain changes the sky, not the rails. */
-export function isWeather(kind: TerrainKind): boolean {
-  return kind === "rain";
 }
 
 /**

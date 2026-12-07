@@ -15,7 +15,7 @@ Application code lives in `src/`. Keep domain logic in `src/core/` and dependenc
 - `PW_PORT=5174 npm run test:e2e`: build and run Chromium Playwright tests on a pinned port.
 - `npm run build`: produce root-hosted `dist/` and GitHub Pages `dist-gh/` bundles.
 
-Before submitting, run `npm run typecheck && npm test && npm run lint`; run relevant E2E specs for user-flow changes.
+Before submitting, run `./check` (inside `nix-shell -p nodejs 'python3.withPackages (ps: [ ps.pillow ps.numpy ])'`); run relevant E2E specs for user-flow changes.
 
 ## Coding Style & Architecture
 

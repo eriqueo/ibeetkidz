@@ -97,17 +97,6 @@ async function ensureRail(): Promise<void> {
   await railLoading;
 }
 
-export function detachEditor(): void {
-  active?.destroy();
-  active = null;
-}
-
-/** Is `?tune` on the URL? */
-export function tuneRequested(): boolean {
-  if (typeof window === "undefined") return false;
-  return new URLSearchParams(window.location.search).has("tune");
-}
-
 let tune: { destroy(): void } | null = null;
 
 /** Open the game-config tune panel, once per page. It is DOM, not Phaser, so

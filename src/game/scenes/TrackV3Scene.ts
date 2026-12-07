@@ -44,6 +44,7 @@ import {
   bobOffset,
   parallaxOffset,
   playheadX,
+  songBarOf,
   terrainSpanX,
   travelPx,
   wheelAngle,
@@ -1642,7 +1643,7 @@ export class TrackV3Scene extends Phaser.Scene {
       this.beatLantern?.setVisible(false);
       return;
     }
-    const sounding = ((barAtPlayhead(this.pos) % n) + n) % n;
+    const sounding = songBarOf(barAtPlayhead(this.pos), n);
     const frac = this.pos - Math.floor(this.pos);
     // One forward surge per bar, returning to zero: real motion against the
     // ground with no net drift, so the train never walks out of frame.
@@ -2107,7 +2108,7 @@ export class TrackV3Scene extends Phaser.Scene {
   } {
     const dist = travelPx(this.pos, this.view);
     const n = Math.max(1, this.cars.length);
-    const sounding = ((barAtPlayhead(this.pos) % n) + n) % n;
+    const sounding = songBarOf(barAtPlayhead(this.pos), n);
     const { carX } = this.consistLayout(0);
     const now = this.cars.length > 0 ? { centreX: carX[sounding] as number } : null;
     const poseX = now ? now.centreX : playheadX(this.view);

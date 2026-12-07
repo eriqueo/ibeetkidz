@@ -188,16 +188,6 @@ export function songBars(state: Project): number {
   return Math.max(1, liveTrain(state).length);
 }
 
-/** The car (train slot) covering absolute song bar `bar`, with its bar span
- *  (always 1 — each slot is one bar). null when `bar` is past the end. */
-export function carAtBar(
-  state: Project,
-  bar: number,
-): { index: number; car: TrainCar; startBar: number } | null {
-  const train = liveTrain(state);
-  if (bar < 0 || bar >= train.length) return null;
-  return { index: bar, car: train[bar]!, startBar: bar };
-}
 
 /** The Part a train slot plays, or undefined if the slot is stale. */
 export function partForCar(state: Project, car: TrainCar): Part | undefined {

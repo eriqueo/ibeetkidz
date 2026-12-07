@@ -128,12 +128,6 @@ export function headerPlateField(plate: PlacedRect): { x0: number; x1: number; y
   };
 }
 
-/** Centre x of each of `n` equal columns spanning the field. */
-export function headerColumnCentres(field: { x0: number; x1: number }, n: number): number[] {
-  const pitch = (field.x1 - field.x0) / n;
-  return Array.from({ length: n }, (_, i) => field.x0 + pitch * (i + 0.5));
-}
-
 /**
  * Where `panel-header-v2` (2687 × 687) may be cut so the plate can be any width
  * WITHOUT stretching its pixel art: the two ends (brass corners and gear

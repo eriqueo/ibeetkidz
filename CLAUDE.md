@@ -67,7 +67,9 @@ bash scripts/check-ui-atlas-fresh.sh
 npm run deploy     # separately authorized manual Cloudflare deployment
 ```
 
-**The gate is `npm run typecheck && npm run test && npm run lint`.**
+**The gate is `./check`** (typecheck, lint, unit tests with coverage, the art gates and the
+full build — what CI blocks a release on). Run it inside
+`nix-shell -p nodejs 'python3.withPackages (ps: [ ps.pillow ps.numpy ])'`.
 
 ### Editing without code: `?edit` and `?tune`
 
@@ -160,11 +162,13 @@ Everything else follows the default and expects `TrackV3Scene`.
 
 ### Two e2e traps that have bitten repeatedly
 
-1. **The e2e count differs local vs CI, by design.** **Three** blocks `test.skip`
-   when `process.env.CI` is set, all of them hardware-audio proofs, all cited by
-   FILE (line anchors go stale): `tests/e2e/audio-output.spec.ts`; the mic-record
-   block of `tests/e2e/v2-flow.spec.ts`; and the pads/Magic-Pad block of
-   `tests/e2e/tool-panels.spec.ts`. `audio-stress.spec.ts` is separately opt-in.
+1. **The e2e count differs local vs CI, by design.** **Five** blocks `test.skip`
+   when `process.env.CI` is set, all cited by FILE (line anchors go stale): the
+   two blocks of `tests/e2e/audio-output.spec.ts`, the mic-record block of
+   `tests/e2e/v2-flow.spec.ts` and the pads/Magic-Pad block of
+   `tests/e2e/tool-panels.spec.ts` (hardware-audio proofs), plus
+   `tests/e2e/voice-effects.spec.ts` (needs a decodable fake-mic take).
+   `audio-stress.spec.ts` is separately opt-in.
    So a local run and a CI run
    legitimately report different totals. State *which* you mean whenever you cite
    an e2e number. **`tests/e2e/mic-denied.spec.ts` is NOT one of them** — it

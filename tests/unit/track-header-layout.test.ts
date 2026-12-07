@@ -29,7 +29,6 @@ import {
   HEADER_PLATE_SLICE,
   TRACK_HEADER,
   TRACK_TOOLBAR_TOGGLES,
-  headerColumnCentres,
   slicedHeaderField,
   trackHeaderSlots,
   trackSpeedSlider,
@@ -79,13 +78,6 @@ describe("the sliced plate", () => {
     const pitch = 139.2;
     const middle = (HEADER_PLATE_SLICE.right - HEADER_PLATE_SLICE.left) * HEADER_PLATE_SLICE.texW;
     expect(middle / pitch).toBeCloseTo(12, 1);
-  });
-});
-
-describe("headerColumnCentres", () => {
-  it("splits the field into equal columns and centres each", () => {
-    const xs = headerColumnCentres({ x0: 0, x1: 1000 }, 5);
-    expect(xs).toEqual([100, 300, 500, 700, 900]);
   });
 });
 

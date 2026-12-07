@@ -36,9 +36,6 @@ export const TRACK_CAR_BODY_HEIGHT: Readonly<Record<CarType, number>> = {
   flatcar: 110,
 };
 
-/** Tallest drawn vertical extent (car body + tallest rider headroom) in 300px basis units. */
-export const TRACK_CAR_TALLEST_CREWED = 285;
-
 const CAR_SPRITE_GLOB = import.meta.glob("../assets/sprites/track3/*.png", {
   eager: true,
   query: "?url",

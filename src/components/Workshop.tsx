@@ -17,6 +17,7 @@ import {
   resolveInstrument,
   isVoiceInstrument,
   INSTRUMENTS,
+  DEFAULT_INSTRUMENT,
   type InstrumentId,
 } from "../core/instruments.ts";
 import { laneSprite, riderSprite, stationLabel, stationVoice } from "../game/instrument-station.ts";
@@ -440,7 +441,7 @@ export const Workshop: FC = () => {
       // The payload is the CHARACTER, and its synth is looked up — the violin's
       // is `pluck`, so passing the synth through (as this used to) threw away
       // which of the three the kid tapped.
-      const instrument = stationVoice(station) ?? "soft";
+      const instrument = stationVoice(station) ?? DEFAULT_INSTRUMENT;
       const clipId = uniqueId(`clip-melody-${station}`);
       const layerId = uniqueId(`layer-melody-${station}`);
       // Named after the CHARACTER, not the synth: a violin lane titled "Pluck"
