@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# The repository gate: what CI's unit and build jobs run, plus the blocking sprite
+# alpha rule. The Playwright e2e suite (browsers, PulseAudio, xvfb) stays in CI.
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+
+fix="Run nix-shell -p nodejs 'python3.withPackages (ps: [ ps.pillow ps.numpy ])' --run ./check."
+for tool in node npm python3; do
+  if ! command -v "$tool" >/dev/null; then
+    printf 'Missing %s. %s\n' "$tool" "$fix" >&2
+    exit 1
+  fi
+done
+if ! python3 -c 'import PIL, numpy' 2>/dev/null; then
+  printf 'Missing Pillow or numpy for python3. %s\n' "$fix" >&2
+  exit 1
+fi
+
+npm ci --no-audit --no-fund
+npm run typecheck
+npm run lint
+npm run test:coverage
+
+bash scripts/check-ar069-alpha.sh
+bash scripts/check-sprite-alpha.sh
+bash scripts/check-ui-atlas-fresh.sh
+bash scripts/check-train-atlas-fresh.sh
+npm run check:workshop-car-art
+
+npm run build
