@@ -38,6 +38,9 @@ const CORRUPT_KEY = `${KEY}:corrupt`;
 /** Cross-tab lease protecting newly written blobs before their project index publishes. */
 const PENDING_BLOBS_KEY = `${KEY}:pending-blobs`;
 const PENDING_BLOB_TTL_MS = 60_000;
+const HISTORY_KEY_PREFIX = `${KEY}:history:`;
+const HISTORY_BLOBS_SCHEMA = z.array(z.string());
+const DB_OPEN_TIMEOUT_MS = 5000;
 const DB_NAME = "ibeetkidz";
 const BLOB_STORE = "blobs";
 
@@ -255,14 +258,28 @@ function openDb(): Promise<IDBDatabase> {
   if (dbPromise) return dbPromise;
   const pending = new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, 1);
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      reject(new DOMException("IndexedDB did not open in time", "TimeoutError"));
+    }, DB_OPEN_TIMEOUT_MS);
     req.onupgradeneeded = () => {
+      if (timedOut) {
+        req.transaction?.abort();
+        return;
+      }
       const db = req.result;
       if (!db.objectStoreNames.contains(BLOB_STORE)) {
         db.createObjectStore(BLOB_STORE);
       }
     };
     req.onsuccess = () => {
+      clearTimeout(timeout);
       const db = req.result;
+      if (timedOut) {
+        db.close();
+        return;
+      }
       db.onclose = () => {
         if (dbPromise === pending) dbPromise = null;
       };
@@ -272,7 +289,10 @@ function openDb(): Promise<IDBDatabase> {
       };
       resolve(db);
     };
-    req.onerror = () => reject(req.error ?? new Error("IndexedDB open failed"));
+    req.onerror = () => {
+      clearTimeout(timeout);
+      reject(req.error ?? new Error("IndexedDB open failed"));
+    };
   });
   // Cache the handle, but NOT a rejection. Memoizing the failure poisoned the
   // blob store for the whole page load: one transient open error (a tab
@@ -375,12 +395,13 @@ async function tx<T>(
   mode: IDBTransactionMode,
   run: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
-  const db = await openDb();
+  const opening = openDb();
+  const db = await opening;
   try {
     return await runTx(db, mode, run);
   } catch (err) {
     if (!isInvalidStateError(err)) throw err;
-    dbPromise = null;
+    if (dbPromise === opening) dbPromise = null;
     const reopened = await openDb();
     return runTx(reopened, mode, run);
   }
@@ -388,6 +409,30 @@ async function tx<T>(
 
 export class LocalStoragePort implements StoragePort {
   private readonly ownerId = `port-${++nextOwnerSeq}-${globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)}`;
+
+  private readonly historyKey = HISTORY_KEY_PREFIX + this.ownerId;
+  private readonly releaseHistory = (event: PageTransitionEvent): void => {
+    if (event.persisted) return; // the back-forward cache preserves history
+    try {
+      localStorage.removeItem(this.historyKey);
+    } catch {
+      // Keeping a reference is safe if storage becomes unavailable on exit.
+    }
+  };
+
+  // Each tab writes its own key so concurrent publishers cannot overwrite
+  // one another. A suspended tab can still redo when it wakes, so these
+  // references do not expire. A crash may conservatively retain recordings.
+  private publishHistory(ids: ReadonlySet<string>): void {
+    if (ids.size === 0) {
+      localStorage.removeItem(this.historyKey);
+      return;
+    }
+    const json = JSON.stringify([...ids]);
+    if (localStorage.getItem(this.historyKey) === json) return;
+    globalThis.addEventListener?.("pagehide", this.releaseHistory);
+    localStorage.setItem(this.historyKey, json);
+  }
 
   async saveProject(
     project: Project,
@@ -409,34 +454,20 @@ export class LocalStoragePort implements StoragePort {
       json: serialize(project),
     };
     try {
+      // Publish history before the index drops a saved reference to audio.
+      if (reachable) this.publishHistory(reachableBlobIds(reachable, [project]));
       localStorage.setItem(KEY, JSON.stringify(idx));
     } catch (err) {
       throw writeFailure(err, "could not write the saved-project index");
     }
     clearPendingBlobs(this.ownerId);
 
-    // Housekeeping, strictly after the song is safely stored, and strictly
-    // opt-in (see the retention rule on the port). `project`'s own blobs are
-    // unioned in so the thing we just saved can never collect its own audio,
-    // even if a caller hands us a mismatched history.
+    // Housekeeping is opt-in and cannot undo a successful song save.
     if (reachable && read.ok) {
-      const saved = [project];
-      for (const [id, entry] of Object.entries(idx)) {
-        if (id === project.id) continue;
-        const sibling = parseSave(entry.json);
-        // A newer or unreadable train may still own audio in this shared store.
-        if (!sibling.ok) return;
-        saved.push(sibling.value);
-      }
-      const retained = new Set(reachableBlobIds(reachable, saved));
-      for (const id of foreignPendingBlobIds(this.ownerId)) retained.add(id);
       try {
-        await collectBlobs(retained);
+        await collectBlobs(this.ownerId, reachable);
       } catch {
-        // Bare on purpose: the save SUCCEEDED. Failing it now because a stale
-        // blob couldn't be swept would report a loss that didn't happen and
-        // (via the autosave notice) tell a kid their song wasn't kept. An
-        // uncollected blob is a leak, and a leak is recoverable next save.
+        // A failed sweep keeps extra recordings. The song is already saved.
       }
     }
   }
@@ -524,34 +555,51 @@ export class LocalStoragePort implements StoragePort {
   }
 
   async reclaimBlobs(reachable: ReachableProjects): Promise<void> {
-    const read = readIndex();
-    if (!read.ok) return;
-    const saved: Project[] = [];
-    for (const entry of Object.values(read.index)) {
-      const parsed = parseSave(entry.json);
-      // A newer or unreadable saved project may still own recordings in IDB.
-      if (!parsed.ok) return;
-      saved.push(parsed.value);
-    }
-    const retained = new Set(reachableBlobIds(reachable, saved));
-    for (const id of foreignPendingBlobIds(this.ownerId)) retained.add(id);
-    await collectBlobs(retained);
+    this.publishHistory(reachableBlobIds(reachable, []));
+    await collectBlobs(this.ownerId, reachable);
   }
 }
 
-/**
- * Delete every stored blob that is not in `retained` — the retention rule
- * applied. Takes the KEEP set, never a DELETE list: the failure mode of a
- * mistake here is a leaked blob, not a lost recording.
- */
-async function collectBlobs(retained: ReadonlySet<string>): Promise<void> {
-  const keys = await tx<IDBValidKey[]>("readonly", (store) =>
-    store.getAllKeys(),
-  );
-  const doomed = keys.filter(
-    (k): k is string => typeof k === "string" && !retained.has(k),
-  );
-  for (const id of doomed) {
-    await tx("readwrite", (store) => store.delete(id));
+function retainedBlobIds(owner: string, reachable: ReachableProjects): Set<string> | null {
+  const read = readIndex();
+  if (!read.ok) return null;
+  const saved: Project[] = [];
+  for (const entry of Object.values(read.index)) {
+    const parsed = parseSave(entry.json);
+    if (!parsed.ok) return null; // a newer or unreadable project may own audio
+    saved.push(parsed.value);
   }
+  const retained = new Set(reachableBlobIds(reachable, saved));
+  for (const id of foreignPendingBlobIds(owner)) retained.add(id);
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith(HISTORY_KEY_PREFIX)) continue;
+    const json = localStorage.getItem(key);
+    if (json === null) continue;
+    const ids = HISTORY_BLOBS_SCHEMA.parse(JSON.parse(json));
+    for (const id of ids) retained.add(id);
+  }
+  return retained;
+}
+
+async function collectBlobs(owner: string, reachable: ReachableProjects): Promise<void> {
+  await tx("readwrite", (store) => {
+    const keys = store.getAllKeys();
+    keys.addEventListener("success", () => {
+      // Take the latest references when the sweep transaction actually runs.
+      // Queue the deletes in that same transaction so a new blob write cannot
+      // land between enumerating keys and deleting them.
+      let retained: Set<string> | null;
+      try {
+        retained = retainedBlobIds(owner, reachable);
+      } catch {
+        store.transaction.abort(); // uncertain reachability is unsafe to sweep
+        return;
+      }
+      if (!retained) return;
+      for (const id of keys.result) {
+        if (typeof id === "string" && !retained.has(id)) store.delete(id);
+      }
+    });
+    return keys;
+  });
 }

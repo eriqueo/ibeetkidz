@@ -647,24 +647,29 @@ export async function loadLast(): Promise<void> {
   persistedBlobIds.clear();
   let failedRecordings = 0;
   let lastRecordingError: unknown;
-  for (const clip of Object.values(project.clips)) {
-    if (clip.source.kind === "recording") {
-      const blob = await storage.getBlob(clip.source.bufferId);
-      if (!blob) {
-        failedRecordings++;
-        lastRecordingError ??= new Error(`missing recording ${clip.source.bufferId}`);
-        continue;
-      }
-      try {
-        await sound.rehydrate(clip.source.bufferId, blob);
-        persistedBlobIds.add(clip.source.bufferId);
-      } catch (err) {
-        failedRecordings++;
-        lastRecordingError ??= err;
-        // Hydration is isolated per recording so valid siblings still wake up.
-        // The clip metadata and persisted blob remain intact for a later reload.
-        console.warn(`could not hydrate recording ${clip.source.bufferId}`, err);
-      }
+  const recordingIds = new Set(Object.values(project.clips).flatMap((clip) =>
+    clip.source.kind === "recording" ? [clip.source.bufferId] : [],
+  ));
+  // Start reads together so a stalled database costs one open timeout for
+  // the entire song. Keep decoding one recording at a time.
+  const recordings = await Promise.all([...recordingIds].map(async (id) =>
+    ({ id, blob: await storage.getBlob(id) }),
+  ));
+  for (const { id, blob } of recordings) {
+    if (!blob) {
+      failedRecordings++;
+      lastRecordingError ??= new Error(`missing recording ${id}`);
+      continue;
+    }
+    try {
+      await sound.rehydrate(id, blob);
+      persistedBlobIds.add(id);
+    } catch (err) {
+      failedRecordings++;
+      lastRecordingError ??= err;
+      // Hydration is isolated per recording so valid siblings still wake up.
+      // The clip metadata and persisted blob remain intact for a later reload.
+      console.warn(`could not hydrate recording ${id}`, err);
     }
   }
   if (failedRecordings > 0) {

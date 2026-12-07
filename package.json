@@ -11,7 +11,7 @@
     "build:gh": "vite build --mode gh",
     "check:no-editor": "bash scripts/check-no-editor-in-dist.sh",
     "check:notices": "node scripts/generate-third-party-notices.mjs --check",
-    "check:pwa": "node scripts/check-pwa-build.mjs",
+    "check:pwa": "node scripts/check-pwa-build.mjs && node --test scripts/check-pwa-build.test.mjs",
     "check:train-atlas": "bash scripts/check-train-atlas-fresh.sh",
     "check:workshop-car-art": "python3 scripts/validate_ar060_reopens.py",
     "preview": "vite preview",

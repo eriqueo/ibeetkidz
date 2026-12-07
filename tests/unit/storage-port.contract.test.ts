@@ -815,6 +815,32 @@ describe("LocalStoragePort failure classification", () => {
     vi.resetModules();
   });
 
+  it.each(["save", "reclaim"])("protects a second tab's redo audio during %s", async (sweep) => {
+    const tabA = new LocalStoragePort();
+    const tabB = new LocalStoragePort();
+    const recording = "tab-a-redo";
+    await tabA.putBlob(recording, blobOf("voice"));
+    const added = dispatch(initHistory(emptyProject("tab-a")), {
+      type: "addClip",
+      clip: recordingClip("voice-clip", recording),
+    });
+    await tabA.saveProject(added.present, added);
+    const undone = undo(added);
+    await tabA.saveProject(undone.present, undone);
+    const other = initHistory(emptyProject("tab-b"));
+    if (sweep === "save") await tabB.saveProject(other.present, other);
+    else await tabB.reclaimBlobs(other);
+
+    const restored = redo(undone);
+    expect(restored.present.clips["voice-clip"]).toBeDefined();
+    expect(await tabA.getBlob(recording)).not.toBeNull();
+    expect(textOf((await tabA.getBlob(recording))!)).toBe("voice");
+
+    const forgotten = initHistory(undone.present);
+    await tabA.saveProject(forgotten.present, forgotten);
+    expect(await tabB.getBlob(recording)).toBeNull();
+  });
+
   it("protects another tab's uncommitted blob during reclaimBlobs and saveProject sweeps", async () => {
     const tabA = new LocalStoragePort();
     const tabB = new LocalStoragePort();

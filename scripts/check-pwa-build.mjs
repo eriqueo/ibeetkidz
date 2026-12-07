@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import updateProtocol from "../src/pwa-update-protocol.json" with { type: "json" };
 
@@ -115,30 +115,41 @@ for (const { dir, base } of builds) {
     }
   }
 
-  for (const icon of manifest.icons ?? []) {
-    const iconPath = join(dir, icon.src);
-    if (!existsSync(iconPath) || statSync(iconPath).size === 0) {
+  const icons = Array.isArray(manifest.icons) ? manifest.icons : [];
+  for (const [size, purpose] of [
+    ["64x64", "any"], ["192x192", "any"], ["512x512", "any"], ["512x512", "maskable"],
+  ]) {
+    if (!icons.some((icon) =>
+      icon?.sizes?.split(/\s+/).includes(size) &&
+      (icon.purpose ?? "any").split(/\s+/).includes(purpose),
+    )) {
+      throw new Error(`${dir} manifest is missing a ${size} ${purpose} icon`);
+    }
+  }
+  for (const icon of icons) {
+    const iconFile = statSync(join(dir, icon.src), { throwIfNoEntry: false });
+    if (!iconFile?.isFile() || iconFile.size === 0) {
       throw new Error(`${dir} manifest icon is missing: ${icon.src}`);
     }
   }
 
-  // sw.js itself cannot precache itself. Every other deployed file must be in
-  // Workbox's revisioned manifest; this catches newly introduced file types.
-  for (const path of filesUnder(dir)) {
-    const name = relative(dir, path).split(sep).join("/");
-    const isWorkerRuntime = /^workbox-[a-f0-9]+\.js$/.test(name);
-    if (name !== "sw.js" && !isWorkerRuntime && !sw.includes(`url:"${name}"`)) {
-      throw new Error(`${dir}/${name} is deployed but absent from the offline precache`);
+  const deployed = new Set(filesUnder(dir).map((path) => relative(dir, path).split(sep).join("/")));
+  const precached = new Set();
+  for (const [, url, revision] of sw.matchAll(/\{url:"([^"]+)",revision:(null|"[^"]+")\}/g)) {
+    if (!deployed.has(url)) {
+      throw new Error(`${dir}/sw.js precaches a missing file: ${url}`);
+    }
+    precached.add(url);
+
+    // Only a content-hashed filename can safely update without a revision.
+    if (revision === "null" && !/-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/.test(url)) {
+      throw new Error(`${dir}/sw.js precaches fixed-name ${url} with no revision; an update would never reach installed apps`);
     }
   }
-
-  // A precache entry without a revision is never fetched again. That is only
-  // safe when the URL itself changes with the bytes (Vite's content hash).
-  // Fixed-name files shipped this way once: installed apps kept a stale UI
-  // atlas under new code and drew every control as a fallback rectangle.
-  for (const [, url] of sw.matchAll(/url:"([^"]+)",revision:null/g)) {
-    if (!/-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/.test(url)) {
-      throw new Error(`${dir}/sw.js precaches fixed-name ${url} with no revision; an update would never reach installed apps`);
+  // The service worker and its own runtime load independently of precaching.
+  for (const name of deployed) {
+    if (name !== "sw.js" && name !== workerRuntimeNames[0] && !precached.has(name)) {
+      throw new Error(`${dir}/${name} is deployed but absent from the offline precache`);
     }
   }
 }
