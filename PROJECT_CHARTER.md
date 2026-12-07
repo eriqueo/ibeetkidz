@@ -29,9 +29,8 @@
 The codebase follows strict principles to ensure maintainability, testability, and flexibility.
 
 ### 2.1 Hexagonal Core (Ports & Adapters)
-*   **Core:** `src/core/` and `src/ports/` contain pure domain logic (types, reducers, commands). No React, no Phaser, no audio APIs.
+*   **Core:** `src/core/` and `src/ports/` contain pure domain logic (types, reducers, commands). Keep browser audio APIs outside the domain.
 *   **Presentation:** React (`src/components/`) and Phaser (`src/game/`) are strictly presentation. They listen to events and dispatch commands.
-*   **Audio:** Tone.js is isolated in `src/adapters/tone-sound-port.ts`.
 *   **The Boundary:** Phaser scenes emit events via `EventBus`. React listens and calls `dispatch()` or `sound.*`. Phaser never touches state or audio directly.
 
 ### 2.2 Data-Driven Layout (The Tiled Pipeline)

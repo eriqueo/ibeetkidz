@@ -17,11 +17,6 @@ framework-free). Tone.js ^15. Vitest + Playwright. npm (the committed
 
 ## Architecture rules (hold these)
 
-- **Hexagonal core.** `src/core/` and `src/ports/` never import from
-  `src/adapters/`. Tone.js is imported ONLY in `src/adapters/tone-sound-port.ts`.
-- **Presentation is React, core is not.** React lives only in `src/App.tsx`,
-  `src/main.tsx`, `src/components/`, and `src/app/`. `src/core/` and `src/ports/`
-  import no framework.
 - **Everything is a `Clip`.** Don't add parallel sound representations.
 - **Mutations only via `Command` + `reduce`.** Reducers are pure (no DOM, no
   audio, no Date.now inside) so undo/redo, save, and tests stay free. Randomness
@@ -36,38 +31,11 @@ framework-free). Tone.js ^15. Vitest + Playwright. npm (the committed
   the WIRING stays in the scene, by object name (`track-chrome-layout.ts`),
   because a RIDE key with a STOP face, a slider and latching picture switches
   have no generic `ui-scene` form.
-  (This rule used to name the v1 `TOOLS` registry in `src/machines/tools.tsx`.
-  Ticket M1 deleted `src/machines/` outright; the data-driven principle now lives
-  in the Tiled maps. See `PROJECT_CHARTER.md` §2.2.)
 - **Audio is gesture-gated.** Nothing touches the AudioContext before the boot
   button. The former Track visualizer was removed; analyser access remains an
   audio-adapter diagnostic detail, not a presentation contract.
 - **Kid-safe + private.** No network, no accounts, no sharing by default.
 - **Forgiving UX.** Undo everywhere; mic-denied must leave the app fully usable.
-
-These are not just prose: `tests/unit/architecture.test.ts` asserts the rules
-above as source-text guards over `src/**`, plus load-bearing seams such as the
-dev-only editor boundary, guarded Phaser loader calls, and generated legal
-notices. Prose does not fail a build; that file does.
-
-## Commands
-
-```bash
-npm ci             # reproduce the committed lockfile
-npm run dev        # localhost:5173
-npm run typecheck  # gate
-npm run test       # unit (Vitest)  — gate
-npm run lint       # eslint . (ticket S2) — gate
-PW_PORT=5174 npm run test:e2e # Playwright, chromium, faked media
-npm run build      # dist/ (/) + dist-gh/ (/ibeetkidz/)
-npm run check:no-editor
-npm run check:pwa
-npm run check:train-atlas
-bash scripts/check-ui-atlas-fresh.sh
-npm run deploy     # separately authorized manual Cloudflare deployment
-```
-
-**The gate is `npm run typecheck && npm run test && npm run lint`.**
 
 ### Editing without code: `?edit` and `?tune`
 
@@ -105,10 +73,7 @@ the project, the live config, the running scene's diagnostic getters, the audio
 diagnostics and the last window errors (`src/editor/state-dump.ts`). Attach
 that file to a bug instead of describing the screen.
 
-**Adding a tunable** is three edits: an entry in `src/game/game-config-schema.ts`
-(the one description of path, range, label), a value in `game-config.json`, and a
-`k.<name>` read in `TrackV3Scene.ts`. `tests/unit/game-config.test.ts` fails if
-any of the three is missing. Numbers measured off the art (wheel arches,
+Numbers measured off the art (wheel arches,
 nameplate, tunnel insets) stay as constants in the scene; they describe PNGs,
 not choices. Live apply goes through `SceneSwitch.reload()`, the same
 stop → remove → add path a navigation takes, never `scene.restart()`
@@ -134,18 +99,12 @@ built (`rg -o 'assets/index-[A-Za-z0-9_-]+\.js' dist/index.html`, then fetch the
 live `/`) before reporting anything as shipped. The Cloudflare production alias
 lags the deploy URL by roughly 30–60 s.
 
-### Gate numbers live in `BASELINE.md`, not here
-
-`BASELINE.md` at the repo root is the **single producer** of the counts (unit
-tests, test files, e2e specs, tracked files, and the commit they were measured
-at). This file used to hardcode them; they went stale repeatedly and misled
-several agents. Read `BASELINE.md`, or just run the gate — never quote a count
-from prose.
+Read `BASELINE.md` for dated measurements. Run the gate for current counts.
 
 ### Which Track a spec is testing — read this before retargeting one
 
 The Track has two scenes. **`TrackV3Scene` (the side-scroller) is the default
-since 2026-08-16; `?oval` opts back into `TrackScene` (the ring).** Four specs
+since 2026-08-16; `?oval` opts back into `TrackScene` (the ring).** These specs
 pin `?oval` DELIBERATELY, and each says why in its own header — do not "fix"
 them by pointing them at the default:
 
@@ -153,32 +112,13 @@ them by pointing them at the default:
 |---|---|
 | `track-timing.spec.ts` | Asserts lap geometry. The side-scroller has no lap. |
 | `terrain.spec.ts` | Asserts the MOMENTARY terrain path; the side-scroller routes `terrain-picked` into the LATCHING mode system, a different engine call. |
-| `chrome-reachable.spec.ts` | Walks the Tiled spawn pipeline. The side-scroller draws its chrome programmatically and has no map. |
+| `chrome-reachable.spec.ts` | Walks the Tiled spawn pipeline. The side-scroller reads chrome positions from its own map and wires controls by name. |
 | `built-artifact.spec.ts` | Needs the only scene that runs BOTH loader shapes; the side-scroller never calls `loadSpriteAssets`, so driving the default would quietly narrow the coverage while still passing. |
 
-Everything else follows the default and expects `TrackV3Scene`.
+### Interpreting browser results
 
-### Two e2e traps that have bitten repeatedly
-
-1. **The e2e count differs local vs CI, by design.** **Three** blocks `test.skip`
-   when `process.env.CI` is set, all of them hardware-audio proofs, all cited by
-   FILE (line anchors go stale): `tests/e2e/audio-output.spec.ts`; the mic-record
-   block of `tests/e2e/v2-flow.spec.ts`; and the pads/Magic-Pad block of
-   `tests/e2e/tool-panels.spec.ts`. `audio-stress.spec.ts` is separately opt-in.
-   So a local run and a CI run
-   legitimately report different totals. State *which* you mean whenever you cite
-   an e2e number. **`tests/e2e/mic-denied.spec.ts` is NOT one of them** — it
-   needs `getUserMedia` to FAIL, which a runner with no capture device does
-   anyway, so it runs everywhere.
-2. **Those audio specs are genuinely flaky locally under load** (real capture on
-   a busy machine). A red run there is not a regression until you have re-run
-   that spec **alone**. Do that before concluding anything — it happened again
-   this session, and re-running alone was green.
-
-Always pin the port: `PW_PORT=<free> npm run test:e2e`. `playwright.config.ts`
-sets `reuseExistingServer: !process.env.CI && !process.env.PW_PORT` — unpinned, a
-stray Vite on 5173 (e.g. the kidpix dev server) is silently reused and the whole
-suite tests the wrong app.
+State whether browser results came from CI or local hardware. Rerun a failed
+hardware-audio spec alone before attributing a capture failure to the change.
 
 ## Commit workflow
 
@@ -197,13 +137,6 @@ Read it before touching scene lifecycle, the Workshop tool panels, or the audio
 engine. `design/PERF_SINGLE_PHASER_GAME.md` has the measurements.
 
 ## Gates and follow-ups
-
-`typecheck` clean, unit suite green, `eslint .` exit 0. **The counts are in
-`BASELINE.md`** — see "Gate numbers live in `BASELINE.md`" above, including the
-local-vs-CI e2e split and the flakiness warning. E2E coverage today is
-`v2-flow.spec` (boot → Map → Workshop → Yard → Track), dedicated tool-panel and
-built-artifact specs, and hardware-audio proofs that deliberately differ between
-local and CI runs. The v1 machine-shell specs were retired with that shell.
 
 Looped clips schedule through `resolveClip` (async, baked + cached), so effected voice lanes loop with
 their effects — and a `scheduleGen` guard discards stale async (re)schedules.

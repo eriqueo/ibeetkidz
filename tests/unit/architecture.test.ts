@@ -1,6 +1,4 @@
-// Architecture guards (ticket S2). CLAUDE.md states five architecture rules in
-// prose; prose does not fail a build. These are the same five rules as
-// executable source-text assertions over `src/**`.
+// Architecture guards over src/**.
 //
 // Two deliberate choices:
 //
@@ -19,6 +17,7 @@
 // import-the-real-artifact idiom `tiled-maps.test.ts` uses for the Tiled
 // fixtures, and it avoids depending on `@types/node` (not installed).
 
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { INSTRUMENTS } from "../../src/core/instruments.ts";
 import { forbidEditorModules, isEditorModuleId } from "../../vite-plugins/forbid-editor-modules.ts";
@@ -35,10 +34,7 @@ const SOURCES: ReadonlyArray<readonly [string, string]> = Object.entries(RAW)
   .map(([path, text]) => [path.replace(/^(\.\.\/)+/, ""), stripComments(text)] as const)
   .sort(([a], [b]) => a.localeCompare(b));
 
-// A guard that scans nothing passes everything. If the glob ever stops
-// resolving, fail at collection time rather than reporting five green checks
-// over an empty file list. (Deliberately not an `it` — S2's acceptance was
-// exactly four passing assertions plus one skipped; M1 un-skipped the fifth.)
+// Reject an empty or mis-rooted source glob before evaluating the rules.
 if (SOURCES.length < 20 || !SOURCES.some(([p]) => p === "src/adapters/tone-sound-port.ts")) {
   throw new Error(
     `architecture guards: source glob resolved ${SOURCES.length} files — pattern is broken`,
@@ -70,25 +66,23 @@ function offenders(
   return hits;
 }
 
-const under = (...prefixes: string[]) =>
-  SOURCES.filter(([p]) => !prefixes.some((prefix) => p.startsWith(prefix)));
+// Scan literal module references with TypeScript so re-exports, type imports
+// and multiline dynamic imports obey the same boundaries as static imports.
+const imports = Object.entries(RAW).flatMap(([rawPath, source]) => {
+  const path = rawPath.replace(/^(?:\.\.\/)+/, "");
+  return ts.preProcessFile(source).importedFiles.map(({ fileName }) => ({ path, module: fileName }));
+});
 
 describe("architecture guards (source text over src/**)", () => {
-  // 1. Hexagonal core: the core and its ports know nothing about adapters.
-  it("keeps src/core and src/ports free of adapter imports", () => {
-    const core = SOURCES.filter(
-      ([p]) => p.startsWith("src/core/") || p.startsWith("src/ports/"),
-    );
-    expect(core.length).toBeGreaterThan(0);
-    expect(
-      offenders(/(from|import)\s*\(?\s*["'][^"']*adapters\//, core),
-    ).toEqual([]);
+  it("keeps adapters and Phaser out of core and ports", () => {
+    const domain = imports.filter(({ path }) => /^src\/(core|ports)\//.test(path));
+    expect(domain.filter(({ module }) => /(?:^|\/)adapters(?:\/|$)|^phaser(?:\/|$)/.test(module))).toEqual([]);
   });
 
-  // 2. Tone.js is a vendor detail of exactly one file.
   it("imports Tone.js only in src/adapters/tone-sound-port.ts", () => {
-    const others = SOURCES.filter(([p]) => p !== "src/adapters/tone-sound-port.ts");
-    expect(offenders(/(from|import)\s*\(?\s*["']tone(\/[^"']*)?["']/, others)).toEqual([]);
+    expect(imports.filter(({ path, module }) =>
+      /^tone(?:\/|$)/.test(module) && path !== "src/adapters/tone-sound-port.ts",
+    )).toEqual([]);
   });
 
   // 3. Randomness goes through RngPort so reducers stay pure and replayable.
@@ -107,15 +101,10 @@ describe("architecture guards (source text over src/**)", () => {
   // live violation, `src/machines/tools.tsx`, after moving `laneColor` into
   // `src/core/lane-color.ts`.)
   it("keeps React out of everything but App/main/components/app", () => {
-    const outside = under(
-      "src/App.tsx",
-      "src/main.tsx",
-      "src/components/",
-      "src/app/",
-    );
-    expect(
-      offenders(/(from|import)\s*\(?\s*["']react(-dom)?(\/[^"']*)?["']/, outside),
-    ).toEqual([]);
+    expect(imports.filter(({ path, module }) =>
+      /^react(?:-dom)?(?:\/|$)/.test(module)
+      && !/^src\/(?:(?:App|main)\.tsx$|(?:components|app)\/)/.test(path),
+    )).toEqual([]);
   });
 
   // Eric removed the Track visualizer from the product. Keep the deletion

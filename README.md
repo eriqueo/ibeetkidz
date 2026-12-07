@@ -58,12 +58,7 @@ notes all reduce to one `Clip` type. The UI emits `Command`s; `reduce` applies
 them (pure) giving undo/redo + save for free; `AudioEngine` reconciles the live
 audio graph to match.
 
-**Layering is enforced by tests, not just convention.**
-`tests/unit/architecture.test.ts` reads the real source of `src/**` and fails the
-build if `src/core`/`src/ports` import an adapter, if Tone.js is imported outside
-`src/adapters/tone-sound-port.ts`, if React appears outside `App.tsx`/`main.tsx`/
-`components/`/`app/`, if anything reaches for `Math.random`, or if any network
-verb (`fetch`, `WebSocket`, `sendBeacon`, …) appears anywhere in `src`. Phaser
+See `tests/unit/architecture.test.ts` for the import boundaries. Phaser
 lives in `src/game/` and the React components that host a scene; scenes and React
 talk over a typed `EventBus` rather than reaching into each other.
 

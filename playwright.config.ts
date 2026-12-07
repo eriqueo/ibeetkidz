@@ -33,8 +33,7 @@ export default defineConfig({
     {
       command: `npm run dev -- --port ${PORT} --strictPort`,
       url: ORIGIN,
-      // Only reuse a server we can trust is ours — i.e. when a port was pinned.
-      reuseExistingServer: !process.env.CI && !process.env.PW_PORT,
+      reuseExistingServer: false,
       timeout: 60_000,
     },
     {

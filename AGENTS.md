@@ -6,22 +6,13 @@ Application code lives in `src/`. Keep domain logic in `src/core/` and dependenc
 
 ## Build, Test, and Development Commands
 
-- `npm ci`: install the exact dependency versions from `package-lock.json`.
-- `npm run dev`: start Vite, normally on port 5173.
-- `npm run typecheck`: run TypeScript without emitting files.
-- `npm run lint`: check source and config files with ESLint.
-- `npm test`: run the Vitest unit suite once; `npm run test:unit` enables watch mode.
-- `npm run test:coverage`: generate V8 coverage reports.
-- `PW_PORT=5174 npm run test:e2e`: build and run Chromium Playwright tests on a pinned port.
-- `npm run build`: produce root-hosted `dist/` and GitHub Pages `dist-gh/` bundles.
-
 Before submitting, run `npm run typecheck && npm test && npm run lint`; run relevant E2E specs for user-flow changes.
 
 ## Coding Style & Architecture
 
 Use TypeScript with two-space indentation, semicolons, and double quotes, matching nearby files. Use `PascalCase` for React components and scene classes, `camelCase` for functions and variables, and kebab-case filenames for non-component modules. Prefix intentionally unused values with `_`.
 
-Preserve the hexagonal boundary: core and ports must not import adapters, React, Phaser, or Tone. Represent mutations as pure commands/reducers, inject randomness through `RngPort`, and keep scenes data-driven through Tiled JSON. Parse untrusted persisted data at the boundary with precise domain types. Extend existing registries and shared vocabularies instead of duplicating facts.
+Represent mutations as pure commands/reducers, inject randomness through `RngPort`, and keep scenes data-driven through Tiled JSON. Parse untrusted persisted data at the boundary with precise domain types. Extend existing registries and shared vocabularies instead of duplicating facts.
 
 ## Testing Guidelines
 

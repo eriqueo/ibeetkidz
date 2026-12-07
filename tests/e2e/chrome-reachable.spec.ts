@@ -54,7 +54,7 @@ async function boot(page: Page): Promise<string[]> {
   page.on("pageerror", (e) => crashes.push(e.message));
   // `?oval`: this walks the TILED SPAWN pipeline — every action-bearing
   // object in a map, hit-tested at its real pixels. The side-scroller draws
-  // its chrome programmatically and has no map, so it has no spawns for this
+  // its chrome using named positions from its own map, so it has no spawns for this
   // spec to enumerate; the oval is the Tiled-driven Track.
   await page.goto("/?oval");
   const start = page.getByRole("button", { name: /tap to start/i });
