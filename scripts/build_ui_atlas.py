@@ -379,7 +379,7 @@ def main(out_dir: str = OUT_DIR) -> None:
         used_w, used_h = sizes[pi]
         img = page.crop((0, 0, used_w, used_h))
         fname = f"ui-atlas-{pi}.webp"
-        img.save(f"{out_dir}/{fname}", lossless=True, exact=True, method=6)
+        img.save(f"{out_dir}/{fname}", lossless=True, exact=True, quality=100, method=6)
         total += os.path.getsize(f"{out_dir}/{fname}")
         textures.append({
             "image": fname,

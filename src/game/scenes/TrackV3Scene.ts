@@ -75,15 +75,15 @@ import {
   LOCO_W,
   LOCO_WHEELS,
   TERRAIN_REF_W,
-  TUNNEL_CAP,
+  MIRRORED_TRACK_ART,
   TUNNEL_ENTRY_BACKDROP_INSET,
   TUNNEL_ENTRY_GROUND_INSET,
   TUNNEL_EXIT_SEAM_INSET,
-  TUNNEL_ROCK,
   artKeyOf,
   contentBoxOf,
   makeGreyboxTextures,
 } from "../track/track-greybox.ts";
+import { TUNNEL_CAP, TUNNEL_ROCK, TUNNEL_VISIBLE_HEIGHT, TUNNEL_WALL_HEIGHT } from "../track/tunnel-art.ts";
 import {
   clipSpanToDaylight,
   computeConsistLayout,
@@ -198,7 +198,7 @@ const LANTERN_CANVAS = 160;
 const SKY_Y = 0;
 
 /** Derived from the rail, so computed per read rather than frozen at import. */
-const tunnelTopY = (): number => k.railY - TUNNEL_CAP.height - TUNNEL_ROCK.height - 200;
+const tunnelTopY = (): number => k.railY - TUNNEL_VISIBLE_HEIGHT;
 /** Lamps hang among the rock tips, above the tallest crew. */
 const tunnelLampY = (): number => k.railY - 300;
 
@@ -412,6 +412,7 @@ export class TrackV3Scene extends Phaser.Scene {
       .setVisible(false);
     this.bridgeBankRight = this.add
       .image(0, k.railY, "trk-bridge-far-bank-right")
+      .setFlipX(MIRRORED_TRACK_ART.has("trk-bridge-far-bank-right"))
       .setOrigin(0, 0)
       .setDepth(DEPTH.deck)
       .setVisible(false);
@@ -558,7 +559,7 @@ export class TrackV3Scene extends Phaser.Scene {
       .setOrigin(0, 0)
       .setDepth(DEPTH.tunnelBack)
       .setVisible(false);
-    this.tunnelWall.tilePositionY = 720 - (k.railY - tunnelTopY());
+    this.tunnelWall.tilePositionY = TUNNEL_WALL_HEIGHT - TUNNEL_VISIBLE_HEIGHT;
     this.tunnelFloor = this.add
       // Starts under the existing rail/ballast crown. It is behind the train
       // but in front of the day ground, so a tunnel is one dark railway room
@@ -1339,6 +1340,7 @@ export class TrackV3Scene extends Phaser.Scene {
     if (this.tunnelMouth) {
       this.tunnelMouth
         .setTexture(tunnel ? "trk-tunnel-mouth-left" : "trk-tunnel-mouth-right")
+        .setFlipX(!tunnel && MIRRORED_TRACK_ART.has("trk-tunnel-mouth-right"))
         .setVisible(true);
     }
   }

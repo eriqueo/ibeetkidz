@@ -7,8 +7,9 @@ import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { chromium } from "playwright";
 
-const [root, label] = process.argv.slice(2);
+const [root, label, diagnostic] = process.argv.slice(2);
 assert(root && label, "Usage: measure-wire.mjs DIST LABEL");
+assert(!diagnostic || diagnostic === "--stage-install", "Unknown diagnostic");
 const mime = {
   js: "application/javascript", css: "text/css", html: "text/html", json: "application/json",
   webmanifest: "application/manifest+json", png: "image/png", webp: "image/webp",
@@ -70,6 +71,19 @@ async function exercise(context, origin, journey) {
   for (const visit of ["cold", "warm"]) {
     hits = [];
     const page = await context.newPage();
+    let foreground;
+    if (diagnostic && visit === "cold") {
+      // A separate diagnostic. Let the ordinary app boot timeout expire,
+      // complete the same action, then release registration and count the
+      // entire offline install on the same context and origin socket.
+      await page.addInitScript(() => {
+        const worker = navigator.serviceWorker;
+        const register = worker.register.bind(worker);
+        worker.register = (...args) => new Promise((resolve, reject) => {
+          window.__finishInstall = () => register(...args).then(resolve, reject);
+        });
+      });
+    }
     page.on("websocket", () => errors.push("Unmetered WebSocket"));
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(origin + "/?storagecheck&audiodiag");
@@ -85,6 +99,28 @@ async function exercise(context, origin, journey) {
       await tap(page, 1130, 642);
       await page.waitForFunction(b => window.__ibeetkidz_storagecheck__.tempo() > b, before, { timeout: 5000 });
       saved = await tempo();
+    } else if (journey === "yard") {
+      await tap(page, 675, 305);
+      await page.waitForTimeout(2000);
+      await tap(page, 500, 640);
+      await page.waitForFunction(expected => {
+        const entry = Object.values(JSON.parse(localStorage.getItem("ibeetkidz:projects") ?? "{}"))[0];
+        return entry && JSON.parse(entry.json).train.length === expected;
+      }, visit === "cold" ? 2 : 3, { timeout: 10000 });
+    } else if (journey === "export") {
+      await tap(page, 1000, 335);
+      await page.waitForTimeout(2000);
+      await tap(page, 1036, 74);
+      await page.waitForTimeout(7000);
+      const download = page.waitForEvent("download", { timeout: 10000 });
+      await tap(page, 640, 404);
+      const wav = await download;
+      assert.equal(wav.suggestedFilename(), "my-train-song.wav");
+      const bytes = fs.readFileSync(await wav.path());
+      assert.equal(bytes.toString("ascii", 0, 4), "RIFF");
+      assert.equal(bytes.toString("ascii", 8, 12), "WAVE");
+      assert.equal(bytes.readUInt32LE(4) + 8, bytes.length);
+      assert(bytes.length > 44100 && bytes.subarray(44).some(sample => sample !== 0));
     } else {
       await tap(page, 1000, 335);
       await page.waitForTimeout(2000);
@@ -97,12 +133,18 @@ async function exercise(context, origin, journey) {
       await tap(page, 636, 74);
       await transport("stopped");
     }
+    if (diagnostic && visit === "cold") {
+      await page.waitForTimeout(1500);
+      assert.equal(pending, 0);
+      foreground = hits.reduce((sum, hit) => sum + hit.up + hit.down, 0);
+      await page.evaluate(() => window.__finishInstall());
+    }
     await page.waitForFunction(async () => Boolean(await navigator.serviceWorker.ready), null, { timeout: 30000 });
     await page.waitForTimeout(1500);
     assert.equal(pending, 0);
     assert.deepEqual(errors, []);
     const total = hits.reduce((sum, hit) => sum + hit.up + hit.down, 0);
-    console.log(JSON.stringify({ label, journey, visit, hits, total }));
+    console.log(JSON.stringify({ label, journey, visit, hits, total, foreground }));
     await page.close();
   }
 }
@@ -114,7 +156,7 @@ const browser = await chromium.launch({
   args: ["--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required"],
 });
 try {
-  for (const journey of ["workshop", "track"]) {
+  for (const journey of ["workshop", "track", "yard", "export"]) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     context.on("request", req => {
       if (/^https?:/.test(req.url()) && new URL(req.url()).origin !== origin) errors.push("Unmetered external request");
