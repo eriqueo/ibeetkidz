@@ -7,8 +7,9 @@ import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { chromium } from "playwright";
 
-const [root, label] = process.argv.slice(2);
+const [root, label, diagnostic] = process.argv.slice(2);
 assert(root && label, "Usage: measure-wire.mjs DIST LABEL");
+assert(!diagnostic || diagnostic === "--stage-install", "Unknown diagnostic");
 const mime = {
   js: "application/javascript", css: "text/css", html: "text/html", json: "application/json",
   webmanifest: "application/manifest+json", png: "image/png", webp: "image/webp",
@@ -70,6 +71,19 @@ async function exercise(context, origin, journey) {
   for (const visit of ["cold", "warm"]) {
     hits = [];
     const page = await context.newPage();
+    let foreground;
+    if (diagnostic && visit === "cold") {
+      // A separate diagnostic. Let the ordinary app boot timeout expire,
+      // complete the same action, then release registration and count the
+      // entire offline install on the same context and origin socket.
+      await page.addInitScript(() => {
+        const worker = navigator.serviceWorker;
+        const register = worker.register.bind(worker);
+        worker.register = (...args) => new Promise((resolve, reject) => {
+          window.__finishInstall = () => register(...args).then(resolve, reject);
+        });
+      });
+    }
     page.on("websocket", () => errors.push("Unmetered WebSocket"));
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(origin + "/?storagecheck&audiodiag");
@@ -119,12 +133,18 @@ async function exercise(context, origin, journey) {
       await tap(page, 636, 74);
       await transport("stopped");
     }
+    if (diagnostic && visit === "cold") {
+      await page.waitForTimeout(1500);
+      assert.equal(pending, 0);
+      foreground = hits.reduce((sum, hit) => sum + hit.up + hit.down, 0);
+      await page.evaluate(() => window.__finishInstall());
+    }
     await page.waitForFunction(async () => Boolean(await navigator.serviceWorker.ready), null, { timeout: 30000 });
     await page.waitForTimeout(1500);
     assert.equal(pending, 0);
     assert.deepEqual(errors, []);
     const total = hits.reduce((sum, hit) => sum + hit.up + hit.down, 0);
-    console.log(JSON.stringify({ label, journey, visit, hits, total }));
+    console.log(JSON.stringify({ label, journey, visit, hits, total, foreground }));
     await page.close();
   }
 }

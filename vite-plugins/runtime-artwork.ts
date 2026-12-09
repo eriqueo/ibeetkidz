@@ -44,6 +44,26 @@ async function tunnelBands(original: Buffer, roof: boolean) {
   return sharp(data, { raw: info }).png().toBuffer();
 }
 
+/** On these scenery layers the native near-lossless encoder can save bytes
+ * with at most one 8-bit RGB level of error. Verify every texel, including
+ * alpha, before accepting an encoding of current or future artwork. */
+async function sceneryEncoding(png: Buffer, lossless: Buffer): Promise<Buffer> {
+  const candidate = await sharp(png).webp({ nearLossless: true, quality: 80, effort: 5 }).toBuffer();
+  if (candidate.length >= lossless.length) return lossless;
+  const [source, decoded] = await Promise.all([png, candidate].map(
+    image => sharp(image).ensureAlpha().raw().toBuffer(),
+  ));
+  if (source.length !== decoded.length) return lossless;
+  for (let i = 0; i < source.length; i += 4) {
+    if (decoded[i + 3] !== source[i + 3]) return lossless;
+    if (!source[i + 3]) continue;
+    for (let c = i; c < i + 3; c++) {
+      if (Math.abs(source[c]! - decoded[c]!) > 1) return lossless;
+    }
+  }
+  return candidate;
+}
+
 /** Keep PNG masters available to the art tools. Both release bases ship only
  * the smaller encoding, addressed by the hash of the actual emitted bytes. */
 export function runtimeArtwork(): Plugin {
@@ -99,7 +119,9 @@ export function runtimeArtwork(): Plugin {
       const png = /\/track3\/tunnel-(?:wall|roof)\.png$/.test(path)
         ? await tunnelBands(original, path.endsWith("/tunnel-roof.png"))
         : croppedCar?.bytes ?? original;
-      const webp = await sharp(png).webp({ lossless: true, quality: 100, effort: 6 }).toBuffer();
+      const lossless = await sharp(png).webp({ lossless: true, quality: 100, effort: 6 }).toBuffer();
+      const scenery = /\/(?:track3\/(?:tunnel-(?:floor|wall|roof)|ground|bridge-deck-tile)|cars\/car-open-flatcar)\.png$/.test(path);
+      const webp = scenery ? await sceneryEncoding(png, lossless) : lossless;
       const useWebp = webp.length < png.length;
       const ref = this.emitFile({
         type: "asset",

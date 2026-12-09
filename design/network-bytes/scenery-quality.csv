@@ -1,0 +1,7 @@
+image,lossless_bytes,bounded_bytes,max_visible_rgb_error,alpha_identical,changed_visible_pixels,ssimulacra2_black,ssimulacra2_gray,ssimulacra2_white
+bridge-deck-tile,153328,127328,1,True,77176,96.6198,96.6615,96.7346
+car-open-flatcar,602328,447960,1,True,414542,95.7326,95.5839,94.1595
+ground,339974,287972,1,True,184014,95.8934,95.8934,95.8934
+tunnel-floor,276570,211930,1,True,206238,95.4574,95.4574,95.4574
+tunnel-roof,148310,119038,1,True,81491,96.5545,96.0865,94.4053
+tunnel-wall,332758,245398,1,True,233968,95.8671,95.5916,94.496
