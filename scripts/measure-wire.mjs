@@ -85,6 +85,28 @@ async function exercise(context, origin, journey) {
       await tap(page, 1130, 642);
       await page.waitForFunction(b => window.__ibeetkidz_storagecheck__.tempo() > b, before, { timeout: 5000 });
       saved = await tempo();
+    } else if (journey === "yard") {
+      await tap(page, 675, 305);
+      await page.waitForTimeout(2000);
+      await tap(page, 500, 640);
+      await page.waitForFunction(expected => {
+        const entry = Object.values(JSON.parse(localStorage.getItem("ibeetkidz:projects") ?? "{}"))[0];
+        return entry && JSON.parse(entry.json).train.length === expected;
+      }, visit === "cold" ? 2 : 3, { timeout: 10000 });
+    } else if (journey === "export") {
+      await tap(page, 1000, 335);
+      await page.waitForTimeout(2000);
+      await tap(page, 1036, 74);
+      await page.waitForTimeout(7000);
+      const download = page.waitForEvent("download", { timeout: 10000 });
+      await tap(page, 640, 404);
+      const wav = await download;
+      assert.equal(wav.suggestedFilename(), "my-train-song.wav");
+      const bytes = fs.readFileSync(await wav.path());
+      assert.equal(bytes.toString("ascii", 0, 4), "RIFF");
+      assert.equal(bytes.toString("ascii", 8, 12), "WAVE");
+      assert.equal(bytes.readUInt32LE(4) + 8, bytes.length);
+      assert(bytes.length > 44100 && bytes.subarray(44).some(sample => sample !== 0));
     } else {
       await tap(page, 1000, 335);
       await page.waitForTimeout(2000);
@@ -114,7 +136,7 @@ const browser = await chromium.launch({
   args: ["--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required"],
 });
 try {
-  for (const journey of ["workshop", "track"]) {
+  for (const journey of ["workshop", "track", "yard", "export"]) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     context.on("request", req => {
       if (/^https?:/.test(req.url()) && new URL(req.url()).origin !== origin) errors.push("Unmetered external request");

@@ -56,7 +56,7 @@ export function runtimeArtwork(): Plugin {
         ? await measureAlphaBox(original)
         : undefined;
       const png = croppedCar?.bytes ?? original;
-      const webp = await sharp(png).webp({ lossless: true }).toBuffer();
+      const webp = await sharp(png).webp({ lossless: true, quality: 100, effort: 6 }).toBuffer();
       const useWebp = webp.length < png.length;
       const ref = this.emitFile({
         type: "asset",
