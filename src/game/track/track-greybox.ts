@@ -11,12 +11,16 @@ import { TRACK_CAR_WHEEL_R as WHEEL_R } from "../track-car-sprites.ts";
 export const DROPPED_ART = import.meta.glob("../../assets/sprites/track3/*.png", {
   eager: true,
   query: "?url",
-}) as Record<string, { default: string; contentBox?: ContentBox }>;
+}) as Record<string, { default: string; contentBox?: ContentBox; mirrored?: boolean }>;
 
 export function artKeyOf(path: string): string {
   const file = path.split("/").pop() ?? "";
   return `trk-${file.replace(/\.png$/i, "")}`;
 }
+
+export const MIRRORED_TRACK_ART = new Set(
+  Object.entries(DROPPED_ART).filter(([, mod]) => mod.mirrored).map(([path]) => artKeyOf(path)),
+);
 
 export const DROPPED_CONTENT_BOXES = new Map<string, ContentBox>();
 for (const [path, mod] of Object.entries(DROPPED_ART)) {
@@ -34,13 +38,6 @@ export const LOCO_W = 380;
 export const TUNNEL_ENTRY_BACKDROP_INSET = 320;
 export const TUNNEL_ENTRY_GROUND_INSET = 560;
 export const TUNNEL_EXIT_SEAM_INSET = 80;
-
-/** Rows of `tunnel-roof.png` used: the cap course + beam, and the hanging rock
- *  below the tall masonry band. Together with `tunnelTopY()` they keep the
- *  enclosure under the 640px mouth's mound (peak ~= 490 above the rail) and the
- *  rock tips where they were (200 above the rail, clear of the crew). */
-export const TUNNEL_CAP = { sourceY: 20, height: 70 } as const;
-export const TUNNEL_ROCK = { sourceY: 340, height: 180 } as const;
 
 /** Reference width every terrain texture is drawn at before being stretched to
  *  its span. Height is NEVER scaled — the profile is normalized across the span
