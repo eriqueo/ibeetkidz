@@ -4,6 +4,47 @@ Measured 2026-09-19 for the art-preserving playback and graphics repair. This fi
 current measurements; earlier release baselines remain in Git history. The
 [improvement roadmap](design/IMPROVEMENT_ROADMAP.md) owns next steps.
 
+## NBR first-install transfer experiment
+
+Baseline commit `3907a53139843dd6e46e41ee1833ae7f12635c1c`. The game stores songs locally and has no accounts. In the absence of traffic weights, Workshop and Track each contribute half the score. Each journey includes one cold and one warm visit. Compare sums of the four cell medians.
+
+| Journey and cache | Baseline bytes | Candidate bytes | HTTP exchanges before → after |
+|---|---:|---:|---:|
+| Workshop, cold | 55,324,997 | 34,208,646 | 108 → 113 |
+| Workshop, warm | 0 | 0 | 0 → 0 |
+| Track, cold | 55,324,997 | 34,208,646 | 108 → 113 |
+| Track, warm | 0 | 0 | 0 → 0 |
+| Sum of medians | **110,649,994** | **68,417,292** | **216 → 226** |
+
+The measured reduction was **38.17%**, below the 50% target. The nine-page atlas transferred 20,455,144 bytes including headers on a representative cold visit, down from 41,571,414 bytes for the original two pages fetched twice. Splitting pages added requests. The original and new atlas files themselves total 20,784,314 and 20,448,450 bytes respectively.
+
+Five alternating baseline/candidate pairs ran on hwc-home with Node 24.22.1, Playwright 1.61.0 and Chromium 156.0.8078.79. Cold Workshop baseline samples were 55,324,997 bytes in pairs 1, 2, 3 and 5. Pair 4 transferred 70,687,723 bytes and included a third request for the large atlas page. Candidate samples in order were 34,208,283 / 34,208,646 / 34,208,646 / 34,208,646 / 34,208,525 bytes. All five cold Track pairs matched their respective medians. Every warm sample was zero. A supplementary check with disk-backed profiles also completed both cold journeys at 55,335,686 and 34,219,335 bytes respectively, followed by zero-byte warm visits.
+
+* **Workshop.** Start a new profile at 1280 × 720, tap Start, enter Workshop from the Map, tap tempo up and read the changed BPM. Close the tab, reopen in the same profile, check the saved tempo and repeat the edit.
+* **Track.** In another new profile, tap Start, enter Track from the Map, ride the starter song, confirm the audio transport started, then stop and confirm it stopped. Close the tab and repeat with the installed cache.
+
+The harness serves the real root production build over local HTTP/1.1, with gzip for text and a ten-minute HTTP cache lifetime. It records GET request lines and headers and per-response socket bytes including headers and compressed body. It waits for service-worker installation and a further 1.5 seconds on every visit. The worker's separate fetches count. Browser cache hits transfer zero bytes. There is no TLS or packet overhead in the score. The runner rejects unexpected external requests, WebSockets, HTTP errors and unfinished origin responses. This measures a local release visit on Chromium, with the real game and its read-only tempo and transport probes. It does not measure a deployed CDN, Safari or a real traffic mix.
+
+To repeat, save the baseline and candidate release artifacts outside the checkout. Run `npm ci` and `npx vite build --outDir /absolute/path/to/artifact` at each revision. In the candidate checkout:
+
+```sh
+export CHROME=$(command -v chromium)
+for pair in 1 2 3 4 5; do
+  for side in baseline candidate; do
+    node scripts/measure-wire.mjs "/absolute/path/to/$side" "$side-$pair" >> samples.jsonl || exit 1
+  done
+done
+jq -c '[.label,.journey,.visit,.total,(.hits|length)]' samples.jsonl
+```
+
+The original Map warm-up and Workbox installation each downloaded the two UI WebP pages. Workbox reloads fixed-name assets with revisions. Content-hashed page names let it reuse HTTP cache entries while the atlas manifest still receives a revision. Hashing alone left the 15.36 MB page duplicated in the measured browser. A five-page trial still duplicated its 9.02 MB page. Packing into nine pages of at most 2752 × 1500 removed the repeat image transfers. No download moved outside the journey.
+
+All 123 named frames matched the baseline in logical dimensions, trim offsets and visible RGBA. Decoded atlas allocation by page area fell from 130,809,240 to 128,138,668 bytes. Both versions retain every offline dependency. The resource table below records the earlier two-page repair.
+
+**Where the remaining bytes go.** One completed cold Track visit transferred 20,455,144 bytes for nine UI page requests, 4,329,372 for the four scene backgrounds, 3,334,575 for Workshop car artwork, 4,609,246 for other images and icons, 729,350 for other sprite sheets and manifests and 750,959 for scripts, HTML and other text. Only 9,293 bytes were repeat URLs. Largest individual candidate responses were the 5,213,354- and 5,169,254-byte UI WebP bodies.
+
+**Why the trials stopped.** Another 6.55 MB per cold visit would be needed for 50%. As an offline size comparison, decoding every candidate PNG/WebP to PNG, encoding with `cjxl -d 0 -e 7` (libjxl 0.11.2), and taking the smaller file for each of 90 images saved 3,572,449 bytes before any decoder cost. A separate trial subtracting idle/passive frames from 43 related states, aligning by registration or resizing the predictor and losslessly encoding the residual, saved 629,810 bytes before reconstruction overhead. Even adding both estimates and eliminating all 750,959 text bytes falls short. Those estimates overlap and are excluded from the measured result. The existing art checks require every visible atlas pixel; smaller drawings and quantized palettes fail that contract. Skipping scene downloads on first install would remove offline access to those scenes.
+
 ## Environment and limits
 
 - Local source: this release worktree, based on `e5fcd11`.

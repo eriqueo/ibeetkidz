@@ -15,7 +15,7 @@ describe("shipped UI texture resources", () => {
       const height = ((dimensions >>> 14) & 0x3fff) + 1;
       expect(texture.size).toEqual({ w: width, h: height });
       expect(width).toBeLessThanOrEqual(policy.pageSize);
-      expect(height).toBeLessThanOrEqual(policy.pageSize);
+      expect(height).toBeLessThanOrEqual(policy.pageHeight);
       return total + width * height * 4;
     }, 0);
     expect(bytes).toBeLessThanOrEqual(policy.maxDecodedBytes);

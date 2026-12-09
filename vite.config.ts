@@ -65,12 +65,11 @@ export default defineConfig(({ mode }) => {
           // imported script performs that migration once, then leaves every
           // later release on the explicit-load handshake.
           importScripts: ["pwa-handshake-migration.js"],
-          // Full-color, lossless UI atlas pages reach 14.65 MiB. Keep them in
-          // the offline install; check:pwa rejects missing runtime assets.
+          // Keep the full-resolution art in the offline install.
           maximumFileSizeToCacheInBytes: 16 * 1024 * 1024,
           // Only a URL that carries Vite's content hash may skip a revision.
           // The plugin's default exempts EVERYTHING under `assets/`, but the
-          // atlases in `assets/spritesheets/` keep fixed names — so an installed
+          // atlas manifests in `assets/spritesheets/` keep fixed names, so an installed
           // app kept its first copy of `ui-atlas-*.png` forever, and a release
           // that repacked the atlas ran new code against the old pages (every
           // control fell back to a flat rectangle). `check:pwa` enforces this.

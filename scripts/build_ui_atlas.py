@@ -30,6 +30,7 @@ SRC_DIRS = [
 OUT_DIR = "public/assets/spritesheets"
 POLICY = json.loads(Path(__file__).with_name("ui-atlas-policy.json").read_text())
 PAGE = POLICY["pageSize"]
+PAGE_HEIGHT = POLICY["pageHeight"]
 PAD = 2
 FRAME_CUTS = json.loads((Path(__file__).resolve().parents[1] / "src/assets/plate-cuts.json").read_text())
 
@@ -245,7 +246,7 @@ def _tighten_last_page(placed_last: list) -> list:
     for kfn in sorts:
         ordered = sorted(raw_items, key=kfn)
         for hidx, heuristic in enumerate(("bl", "bssf", "baf", "blsf")):
-            p_full, r_full = _pack_maxrects_page(ordered, PAGE, PAGE, heuristic)
+            p_full, r_full = _pack_maxrects_page(ordered, PAGE, PAGE_HEIGHT, heuristic)
             if r_full:
                 continue
             lo_h = max(item[1].height for item in ordered)
@@ -271,7 +272,7 @@ def _tighten_last_page(placed_last: list) -> list:
             best_w_pack = p_full
             while lo_w <= hi_w:
                 mid = (lo_w + hi_w) // 2
-                cand_p, cand_r = _pack_maxrects_page(ordered, mid, PAGE, heuristic)
+                cand_p, cand_r = _pack_maxrects_page(ordered, mid, PAGE_HEIGHT, heuristic)
                 if not cand_r:
                     best_w_pack = cand_p
                     hi_w = mid - 1
@@ -302,7 +303,7 @@ def _pack_maxrects(sprites: list[tuple[str, Image.Image, dict, tuple[int, int, i
             rem = ordered
             trial_pages = []
             while rem:
-                placed, rem = _pack_maxrects_page(rem, PAGE, PAGE, heuristic)
+                placed, rem = _pack_maxrects_page(rem, PAGE, PAGE_HEIGHT, heuristic)
                 assert placed
                 trial_pages.append(placed)
             used_bytes = sum(
@@ -336,8 +337,8 @@ def main(out_dir: str = OUT_DIR) -> None:
             source_size = {"w": im.width, "h": im.height}
             bounds = im.getbbox() or (0, 0, 1, 1)
             im = im.crop(bounds)
-            if im.width > PAGE or im.height > PAGE:
-                raise ValueError(f"{name}: runtime sprite exceeds {PAGE}px atlas page")
+            if im.width > PAGE or im.height > PAGE_HEIGHT:
+                raise ValueError(f"{name}: runtime sprite exceeds {PAGE}×{PAGE_HEIGHT}px atlas page")
             sprites.append((name, im, source_size, bounds, scale))
     if washed:
         print(f"keyed a background wash out of {len(washed)} sprite(s):")
@@ -345,7 +346,7 @@ def main(out_dir: str = OUT_DIR) -> None:
             print(f"  {name:34s} {frac:6.1%} of canvas")
 
     packed_pages = _pack_maxrects(sprites)
-    pages = [Image.new("RGBA", (PAGE, PAGE), (0, 0, 0, 0)) for _ in packed_pages]
+    pages = [Image.new("RGBA", (PAGE, PAGE_HEIGHT), (0, 0, 0, 0)) for _ in packed_pages]
     frames_per_page: list[list[dict]] = [[] for _ in packed_pages]
     for pi, placements in enumerate(packed_pages):
         for (name, im, source_size, bounds, scale), x, y in placements:

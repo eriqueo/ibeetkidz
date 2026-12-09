@@ -1,5 +1,6 @@
-import { basename } from "node:path";
-import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { basename, join } from "node:path";
+import { readFile, rename, writeFile } from "node:fs/promises";
 import sharp from "sharp";
 import type { Plugin } from "vite";
 import { computeAlphaContentBox, computeCropRectAndOrigin } from "../src/game/alpha-bounds.ts";
@@ -30,6 +31,21 @@ export function runtimeArtwork(): Plugin {
     name: "ibeetkidz-runtime-artwork",
     apply: "build",
     enforce: "pre",
+    // The public atlas is already packed. Give its emitted pages content URLs
+    // so Workbox and Phaser can share the browser's first-install download.
+    async writeBundle({ dir }) {
+      if (!dir) throw new Error("Atlas pages require a build output directory");
+      const sheets = join(dir, "assets/spritesheets");
+      const manifest = join(sheets, "ui-atlas.json");
+      const atlas = JSON.parse(await readFile(manifest, "utf8"));
+      for (const page of atlas.textures) {
+        const source = join(sheets, page.image);
+        const hash = createHash("sha256").update(await readFile(source)).digest("hex").slice(0, 8);
+        page.image = page.image.replace(/\.webp$/, `-${hash}.webp`);
+        await rename(source, join(sheets, page.image));
+      }
+      await writeFile(manifest, JSON.stringify(atlas));
+    },
     async load(id) {
       if (!id.endsWith(".png?url") || !id.includes("/src/assets/")) return;
       const path = id.slice(0, -4);
