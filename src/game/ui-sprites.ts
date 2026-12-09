@@ -19,6 +19,8 @@
 // STATIC `new URL(...)` literals (never a `${}` template) so Vite ships only these
 // files, not a glob of the whole directory — see the note in assets.ts.
 import type Phaser from "phaser";
+import type { CardPair } from "./card-codec.ts";
+import { decodeCards } from "./decode-cards.ts";
 import { publicAssetUrl } from "./assets.ts";
 import trackControls from "../assets/track-controls.json";
 
@@ -266,13 +268,15 @@ export function loadUiSprites(scene: Phaser.Scene): void {
 const FILE_PROCESSING = 14;
 
 interface PageFile {
+  key: string;
   type: string;
   state: number;
   data: unknown;
-  multiFile?: { key: string };
+  multiFile?: { key: string; files: { data?: { textures?: { image: string; derivedCards?: CardPair[] }[] } }[] };
   xhrLoader?: { response: unknown };
   onProcess: () => void;
   onProcessComplete: () => void;
+  onProcessError: () => void;
 }
 
 /** Hand the GPU atlas pages that are ALREADY decoded.
@@ -289,10 +293,27 @@ interface PageFile {
  *  WebGL only: the Canvas renderer DRAWS its sources, and would draw a
  *  flipped page upside down. Any refusal falls back to Phaser's own path. */
 function decodeAtlasPagesOffThread(scene: Phaser.Scene): void {
-  if (typeof createImageBitmap !== "function") return;
-  if (!("gl" in scene.game.renderer)) return;
+  const webgl = "gl" in scene.game.renderer;
   const onAdd = (_key: string, _type: string, _loader: unknown, file: PageFile): void => {
     if (file.type !== "image" || file.multiFile?.key !== UI_ATLAS_KEY) return;
+    const page = file.multiFile.files[0]?.data?.textures?.find(t => file.key.endsWith("_" + t.image));
+    if (page?.derivedCards?.length) {
+      const pairs = page.derivedCards;
+      file.onProcess = () => {
+        const source = file.xhrLoader?.response ?? file.data;
+        if (!(source instanceof Blob || source instanceof HTMLImageElement)) {
+          file.onProcessError();
+          return;
+        }
+        file.state = FILE_PROCESSING;
+        void decodeCards(source, pairs, webgl).then(image => {
+          file.data = image;
+          file.onProcessComplete();
+        }, () => file.onProcessError());
+      };
+      return;
+    }
+    if (!webgl || typeof createImageBitmap !== "function") return;
     const viaImage = file.onProcess.bind(file);
     file.onProcess = () => {
       const blob = file.xhrLoader?.response;

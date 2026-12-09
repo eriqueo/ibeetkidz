@@ -6,6 +6,8 @@ current measurements; earlier release baselines remain in Git history. The
 
 ## NBR first-install transfer experiment
 
+The [completed four-workflow experiment](design/network-bytes/README.md) extends this first PR with per-resource traces, all five optimization stages and the final score.
+
 Baseline commit `3907a53139843dd6e46e41ee1833ae7f12635c1c`. The game stores songs locally and has no accounts. In the absence of traffic weights, Workshop and Track each contribute half the score. Each journey includes one cold and one warm visit. Compare sums of the four cell medians.
 
 | Journey and cache | Baseline bytes | Candidate bytes | HTTP exchanges before → after |
