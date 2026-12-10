@@ -1,4 +1,5 @@
 {
-  "pageSize": 4096,
+  "pageSize": 2752,
+  "pageHeight": 1500,
   "maxDecodedBytes": 134217728
 }
