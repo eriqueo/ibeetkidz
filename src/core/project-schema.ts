@@ -104,7 +104,7 @@ const KID_COPY: Record<ParseErrorCode, KidMessage> = {
   },
   "too-new": {
     title: "🚂 This song is too new for me!",
-    body: "It was made with a newer ibeetkidz.\nAsk a grown-up to update this one, then your\nsong will be right here waiting.",
+    body: "It was made with a newer KidBeetz.\nAsk a grown-up to update this one, then your\nsong will be right here waiting.",
   },
 };
 

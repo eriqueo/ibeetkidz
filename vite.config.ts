@@ -36,8 +36,8 @@ export default defineConfig(({ mode }) => {
         injectRegister: false,
         manifest: {
           id: "./",
-          name: "iBeetKidz",
-          short_name: "iBeetKidz",
+          name: "KidBeetz",
+          short_name: "KidBeetz",
           description: "A kid-friendly sound playground for making and riding songs.",
           start_url: "./",
           scope: "./",

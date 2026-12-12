@@ -368,7 +368,7 @@ describe("BootGate failure paths", () => {
       new StorageError("too-new", "saved by a newer build", {
         kidMessage: {
           title: "🚂 This song is too new for me!",
-          body: "It was made with a newer ibeetkidz.",
+          body: "It was made with a newer KidBeetz.",
         },
       }),
     );
