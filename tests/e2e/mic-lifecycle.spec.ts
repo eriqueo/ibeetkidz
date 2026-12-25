@@ -107,7 +107,7 @@ test("tapping the record button records until the next tap", async ({ page }) =>
   await instrumentMic(page);
   await boot(page);
   await go(page, "workshop", "WorkshopScene");
-  await page.evaluate(() => (window as any).__ibeetkidz_test__.emit("workshop-open-tool", "record-voicefx"));
+  await openVoice(page);
   await expect.poll(async () => (await voicePanel(page)).button).toBe("RECORD");
   const at = await recordButtonAt(page);
 
