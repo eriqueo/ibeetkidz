@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { gameHasDrawn } from "./phaser-pixels.ts";
 
 declare global {
   interface Window {
@@ -170,6 +171,7 @@ const openVoice = async (page: Page) => {
   await page.waitForFunction(
     () => (window as any).__ibeetkidz_test__.getScene().activeToolId === "record-voicefx",
   );
+  await gameHasDrawn(page);
 };
 const tapRecord = async (page: Page) => {
   await send(page, "tool-voice-record", true);
