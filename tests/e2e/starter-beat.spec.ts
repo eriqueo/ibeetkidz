@@ -62,3 +62,19 @@ test("START EMPTY steps aside once the kid opens a tool, and keeps the beat", as
   await page.waitForTimeout(400);
   expect(await offering()).toBe(false);
 });
+
+test("START EMPTY steps aside for a new car, where it would do nothing", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /tap to start/i }).click({ force: true });
+  await page.waitForFunction(() => !!(window as any).__ibeetkidz_test__?.engineStarted());
+  await page.evaluate(() => (window as any).__ibeetkidz_test__.dispatch({ type: "setActiveView", view: "workshop" }));
+  await page.waitForFunction(
+    () => (window as any).__ibeetkidz_test__?.getScene()?.scene?.key === "WorkshopScene",
+  );
+  const offering = () => page.evaluate(() => (window as any).__ibeetkidz_test__.getScene().starterOffering);
+  await expect.poll(offering).toBe(true);
+
+  await page.evaluate(() => (window as any).__ibeetkidz_test__.emit("workshop-new-car", "hopper"));
+  await expect.poll(() => laneIds(page)).toEqual([]);
+  expect(await offering()).toBe(false);
+});

@@ -151,6 +151,10 @@ EventBus.on("starter-clear", () => {
 EventBus.on("workshop-open-tool", (toolId) => {
   if (toolId !== null) withdrawStarterOffer();
 });
+// Over a new car, or a changed beat, the chip would do nothing.
+store.subscribe(() => {
+  if (!hasUntouchedStarter(activeLayers(getProject()))) withdrawStarterOffer();
+});
 
 // ── Test bridge (dev-server only) ───────────────────────────────────────────
 // The v2 Workshop view is a pure Phaser canvas, so e2e can't click its controls
