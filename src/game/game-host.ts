@@ -17,12 +17,14 @@
 import Phaser from "phaser";
 import { attachFocusNavigator, type FocusController, type FocusState } from "./input/focus-navigator.ts";
 import { startGame } from "./main.ts";
+import { attachStrayTapGuard } from "./stray-tap-guard.ts";
 import { SceneSwitch, type SceneClass, type SceneSwapper } from "./scene-switch.ts";
 
 let game: Phaser.Game | null = null;
 let host: HTMLElement | null = null;
 let hub: SceneSwitch | null = null;
 let focus: FocusController | null = null;
+let detach: (() => void)[] = [];
 
 /**
  * Boot the shared game into `parent`, once. Idempotent: later calls with the
@@ -51,6 +53,7 @@ export function ensureGame(parent: HTMLElement): Phaser.Game {
   hub = new SceneSwitch(swapper);
   const ready = hub;
   focus = attachFocusNavigator(created);
+  detach = [attachStrayTapGuard(created)];
   // Phaser boots asynchronously; until READY the SceneManager only queues.
   created.events.once(Phaser.Core.Events.READY, () => ready.markReady());
   return game;
@@ -93,6 +96,8 @@ export function refreshScale(): void {
  *  outlive every view — but leaving no way back makes the module untestable. */
 export function destroyGame(): void {
   focus?.destroy();
+  detach.forEach((off) => off());
+  detach = [];
   focus = null;
   game?.destroy(true);
   game = null;
