@@ -594,9 +594,36 @@ function persist(): Promise<void> {
 
 // Autosave: the Loop Stage is a thing you iterate on, so the jam should always
 // be there next visit without the kid remembering to hit save. Debounce so a
-// flurry of edits collapses into one write.
+// flurry of edits collapses into one write, but only so far: a child tapping
+// without a pause would otherwise put the save off for as long as they play.
+const AUTOSAVE_QUIET_MS = 800;
+const AUTOSAVE_LATEST_MS = 3000;
 let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
+let firstUnsavedAt = 0;
+
+/** A recording takes longer to store than a closing page allows, so it cannot wait. */
+function hasUnsavedRecording(): boolean {
+  return Object.values(store.getSnapshot().present.clips).some(({ source }) =>
+    source.kind === "recording"
+    && !persistedBlobIds.has(source.bufferId)
+    && !!sound.getRecordingBlob(source.bufferId));
+}
+
+// The tab is closing, reloading or going behind another app, and may never run again.
+// Without new recordings a save reaches localStorage before this handler returns.
+// Capture, so it runs before the storage port drops its history key on the same event.
+if (typeof window !== "undefined") {
+  const saveBeforeLeaving = (): void => {
+    if (hasUnsavedChanges && storageTrouble?.kind !== "full") void persist();
+  };
+  window.addEventListener("pagehide", saveBeforeLeaving, { capture: true });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") saveBeforeLeaving();
+  });
+}
+
 store.subscribe(() => {
+  if (!autosaveTimer) firstUnsavedAt = Date.now();
   hasUnsavedChanges = true;
   // Don't re-arm against a sink we already know is full. Without this the
   // debounce keeps firing every 800ms of editing, forever, retrying a write
@@ -609,7 +636,9 @@ store.subscribe(() => {
   // there costs nothing, so it keeps trying in case permission is granted.
   if (storageTrouble?.kind === "full") return;
   if (autosaveTimer) clearTimeout(autosaveTimer);
-  autosaveTimer = setTimeout(() => void persist(), 800);
+  const latest = Math.max(0, firstUnsavedAt + AUTOSAVE_LATEST_MS - Date.now());
+  const wait = hasUnsavedRecording() ? 0 : Math.min(AUTOSAVE_QUIET_MS, latest);
+  autosaveTimer = setTimeout(() => void persist(), wait);
 });
 
 /** Re-load the most recent saved project and rehydrate its recorded audio. */
