@@ -569,6 +569,8 @@ export const Workshop: FC = () => {
         phase.current = "latched";
         latchedAt = performance.now();
         setStatus("Recording… tap again to stop!");
+        // A take abandoned by closing the panel leaves its timer behind.
+        window.clearTimeout(latchTimer);
         latchTimer = window.setTimeout(() => { if (phase.current === "latched") void finish(); }, TAP_TAKE_MS);
       };
       return async (down: boolean): Promise<void> => {

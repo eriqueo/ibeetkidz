@@ -131,3 +131,30 @@ test("tapping the record button records until the next tap", async ({ page }) =>
   await page.keyboard.press("Escape");
   await expect.poll(() => trackState(page, 1)).toBe("ended");
 });
+
+test("a recording left by closing the panel cannot cut the next one short", async ({ page }) => {
+  const openPanel = () =>
+    page.evaluate(() => (window as any).__ibeetkidz_test__.emit("workshop-open-tool", "record-voicefx"));
+  const recording = () =>
+    expect.poll(async () => (await voicePanel(page)).status).toBe("Recording… tap again to stop!");
+  await instrumentMic(page);
+  await boot(page);
+  await go(page, "workshop", "WorkshopScene");
+  await openPanel();
+  await expect.poll(async () => (await voicePanel(page)).button).toBe("RECORD");
+  const at = await recordButtonAt(page);
+
+  await page.mouse.click(at.x, at.y);
+  await recording();
+  const tapped = Date.now(); // this take would have ended by itself after ten seconds
+  await page.keyboard.press("Escape");
+  await expect.poll(() => trackState(page, 0)).toBe("ended");
+
+  await page.waitForTimeout(6000);
+  await openPanel();
+  await expect.poll(async () => (await voicePanel(page)).button).toBe("RECORD");
+  await page.mouse.click(at.x, at.y);
+  await recording();
+  await page.waitForTimeout(Math.max(0, tapped + 11_000 - Date.now()));
+  expect(await trackState(page, 1)).toBe("live");
+});
