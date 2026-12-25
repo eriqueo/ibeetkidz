@@ -50,6 +50,7 @@ body {
   margin: 0;
   overflow: hidden;
   touch-action: manipulation;
+  overscroll-behavior: none; /* a sideways swipe must not go "back" out of the game */
   color: var(--ink);
   background-color: var(--bg);
   background-image: radial-gradient(rgba(235, 219, 178, 0.05) 1.5px, transparent 1.5px);
@@ -185,4 +186,73 @@ body {
   display: flex;
   flex-direction: column;
   height: 100%;
+}
+
+/* The game is a wide picture. On an upright phone its buttons shrink to half a
+ * fingertip, so a little phone in the empty space below shows how to fix that,
+ * without words. It never blocks a tap. */
+#turn-phone {
+  display: none;
+}
+
+@media (orientation: portrait) and (max-width: 600px) {
+  #turn-phone {
+    position: fixed;
+    z-index: 2;
+    left: 50%;
+    bottom: calc((50dvh - 28.125vw) / 2);
+    display: block;
+    transform: translate(-50%, 50%);
+    pointer-events: none;
+  }
+
+  #turn-phone i {
+    display: block;
+    width: 72px;
+    height: 128px;
+    background: var(--beet);
+    border: 8px solid var(--ink);
+    border-top-width: 16px;
+    border-bottom-width: 20px;
+    outline: 4px solid var(--edge);
+    animation: turn-phone 3s steps(8) infinite;
+  }
+
+  /* The home button and speaker slot are what make the box read as a phone. */
+  #turn-phone i::before,
+  #turn-phone i::after {
+    position: absolute;
+    left: 50%;
+    content: "";
+    transform: translateX(-50%);
+    background: var(--edge);
+  }
+
+  #turn-phone i::before {
+    top: 6px;
+    width: 20px;
+    height: 4px;
+  }
+
+  #turn-phone i::after {
+    bottom: 4px;
+    width: 12px;
+    height: 12px;
+  }
+}
+
+@keyframes turn-phone {
+  0%,
+  25% {
+    transform: rotate(0deg);
+  }
+
+  50%,
+  90% {
+    transform: rotate(-90deg);
+  }
+
+  100% {
+    transform: rotate(0deg);
+  }
 }

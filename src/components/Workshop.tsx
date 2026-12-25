@@ -32,6 +32,15 @@ import { type ToolModel } from "../game/tool-panels.ts";
 import { soundIconFrame } from "../game/ui-sprites.ts";
 
 type RecPhase = "idle" | "opening" | "recording" | "stopping";
+/** Hold-to-record, plus what small children do instead: "tapped" is a press let go
+ *  before the mic opened, "latched" a mic left on by a tap until the next tap. */
+type HoldPhase = "idle" | "opening" | "tapped" | "recording" | "latched";
+/** A press shorter than this is a tap, not a hold. */
+const TAP_MS = 400;
+/** A second tap this soon is excitement, not "stop" — the take would be empty. */
+const TAP_SETTLE_MS = 500;
+/** A take started by a tap ends by itself, in case the child wanders off. */
+const TAP_TAKE_MS = 10_000;
 
 let carSeq = 0;
 const newCarId = (): string => `car-${Date.now().toString(36)}-${carSeq++}`;
@@ -77,9 +86,9 @@ export const Workshop: FC = () => {
 
   // Per-tool transient view state (the takes being shaped + status lines).
   const [voiceClipId, setVoiceClipId] = useState<string | null>(null);
-  const [voiceStatus, setVoiceStatus] = useState("Hold the mic to record!");
+  const [voiceStatus, setVoiceStatus] = useState("Tap or hold the button to record!");
   const [keysClipId, setKeysClipId] = useState<string | null>(null);
-  const [keysStatus, setKeysStatus] = useState("Hold the mic and sing one sound!");
+  const [keysStatus, setKeysStatus] = useState("Tap or hold the button and sing one sound!");
   const [magicClipId, setMagicClipId] = useState<string | null>(null);
   const [magicRecording, setMagicRecording] = useState(false);
   const [magicWave, setMagicWave] = useState<ThereminWave>("triangle");
@@ -94,8 +103,9 @@ export const Workshop: FC = () => {
   const magicPhase = useRef<RecPhase>("idle");
   const magicGeneration = useRef(0);
   const editMelodyRef = useRef(editMelodyId); editMelodyRef.current = editMelodyId;
-  const voicePhase = useRef<RecPhase>("idle");
-  const keysPhase = useRef<RecPhase>("idle");
+  const voicePhase = useRef<HoldPhase>("idle");
+  const keysPhase = useRef<HoldPhase>("idle");
+  const [micOpen, setMicOpen] = useState(false);
 
   const liveries = useMemo(() => carLiveries(project.parts), [project.parts]);
 
@@ -237,8 +247,8 @@ export const Workshop: FC = () => {
     const melodyCells = Array.from({ length: MELODY_ROWS }, (_, degree) =>
       Array.from({ length: STEP_COUNT }, (_, step) => editLayer?.notes[step]?.some((n) => n.row === degree) ?? false));
     return {
-      voice: { hasClip: has(voiceClipId), status: voiceStatus, effects: voiceClipId ? (project.clips[voiceClipId]?.effects.map((e) => e.id) ?? []) : [], onHome: onHome(voiceClipId) },
-      keys: { hasClip: has(keysClipId), status: keysStatus, keyLabels, onHome: onHome(keysClipId) },
+      voice: { recording: micOpen, hasClip: has(voiceClipId), status: voiceStatus, effects: voiceClipId ? (project.clips[voiceClipId]?.effects.map((e) => e.id) ?? []) : [], onHome: onHome(voiceClipId) },
+      keys: { recording: micOpen, hasClip: has(keysClipId), status: keysStatus, keyLabels, onHome: onHome(keysClipId) },
       pads,
       padsFull: layers.length >= VISIBLE_LANE_CAP,
       percussion,
@@ -256,7 +266,7 @@ export const Workshop: FC = () => {
         volume: editLayer?.volume ?? 1,
       },
     };
-  }, [project, layers, voiceClipId, voiceStatus, keysClipId, keysStatus, magicClipId, magicRecording, magicWave, magicStatus, editMelodyId]);
+  }, [project, layers, voiceClipId, voiceStatus, keysClipId, keysStatus, magicClipId, magicRecording, magicWave, magicStatus, editMelodyId, micOpen]);
 
   // Undo can remove the lane an open editor was pointing at.
   const activeTool = openTool === "melody-editor" && !toolModel.melody.active ? null : openTool;
@@ -272,11 +282,21 @@ export const Workshop: FC = () => {
     sceneRef.current = scene as WorkshopScene;
     sceneRef.current.setModel(modelRef.current);
     sceneRef.current.setToolModel(toolModelRef.current);
-    sceneRef.current.setCanDismiss(() => voicePhase.current === "idle" && keysPhase.current === "idle");
+    // A finger holding the record button can't be meaning to leave; a latched mic can.
+    const free = (phase: HoldPhase): boolean => phase === "idle" || phase === "latched";
+    sceneRef.current.setCanDismiss(() => free(voicePhase.current) && free(keysPhase.current));
   }, []);
 
   useEffect(() => { sceneRef.current?.setModel(model); }, [model]);
   useEffect(() => { sceneRef.current?.setToolModel(toolModel); }, [toolModel]);
+
+  const abandonTake = useCallback((): void => {
+    if (voicePhase.current === "idle" && keysPhase.current === "idle") return;
+    voicePhase.current = "idle";
+    keysPhase.current = "idle";
+    setMicOpen(false);
+    sound.cancelRecording();
+  }, [sound]);
 
   // A held pointer belongs to this mounted Workshop. Navigation destroys its
   // release listener, so explicitly abandon any opening/live mic take here;
@@ -284,11 +304,8 @@ export const Workshop: FC = () => {
   // Yard, or Track until the 30-second safety cap. `cancelRecording` also owns
   // the getUserMedia race where permission resolves after this cleanup.
   useEffect(() => () => {
-    const hasAbandonedTake = voicePhase.current !== "idle" || keysPhase.current !== "idle";
-    voicePhase.current = "idle";
-    keysPhase.current = "idle";
-    if (hasAbandonedTake) sound.cancelRecording();
-  }, [sound]);
+    abandonTake();
+  }, [abandonTake]);
 
   // Open/close the Phaser tool panel; release the theremin whenever a tool closes.
   useEffect(() => {
@@ -381,7 +398,7 @@ export const Workshop: FC = () => {
       dispatch({ type: "setTempo", bpm });
       engine.setTempo(bpm);
     };
-    const onToolClosed = (): void => { setOpenTool(null); setEditMelodyId(null); };
+    const onToolClosed = (): void => { abandonTake(); setOpenTool(null); setEditMelodyId(null); };
 
     // Painted toolbar and board actions open their named tool panel. The
     // conductor's Tiled object emits the separate whole-board intent directly;
@@ -529,42 +546,68 @@ export const Workshop: FC = () => {
       if (armed) window.setTimeout(() => sound.previewNote(v.note, v.instrument, v.volume), 160);
     };
 
-    // Generic hold-to-record state machine (mic), reused by Voice + Keys. The
-    // phase ref survives the mic-open await so a quick release never sticks open.
+    // Generic record-button state machine (mic), reused by Voice + Keys. Holding
+    // records until release. A tap — which is what a small child does, and which
+    // used to answer "No mic?" — leaves the mic on until the next tap.
     const holdRecord = (
-      phase: { current: RecPhase },
-      onOpening: () => void,
-      onError: () => void,
+      phase: { current: HoldPhase },
+      setStatus: (status: string) => void,
+      openingStatus: string,
+      noMicStatus: string,
       onFinish: (bufferId: string) => void,
-    ) => async (start: boolean): Promise<void> => {
+    ) => {
+      let pressedAt = 0;
+      let latchedAt = 0;
+      let latchTimer: number | undefined;
       const finish = async (): Promise<void> => {
+        window.clearTimeout(latchTimer);
         phase.current = "idle";
-        try { onFinish(await sound.stopRecording()); } catch (err) { console.error("mic stop failed", err); onError(); }
+        setMicOpen(false);
+        try { onFinish(await sound.stopRecording()); } catch (err) { console.warn("mic take was unusable", err); setStatus("Oops, I missed that! Try again."); }
       };
-      if (start) {
+      const latch = (): void => {
+        phase.current = "latched";
+        latchedAt = performance.now();
+        setStatus("Recording… tap again to stop!");
+        latchTimer = window.setTimeout(() => { if (phase.current === "latched") void finish(); }, TAP_TAKE_MS);
+      };
+      return async (down: boolean): Promise<void> => {
+        if (!down) {
+          if (phase.current === "opening") phase.current = "tapped";
+          else if (phase.current === "recording") {
+            if (performance.now() - pressedAt < TAP_MS) latch();
+            else void finish();
+          }
+          return;
+        }
+        if (phase.current === "latched" && performance.now() - latchedAt > TAP_SETTLE_MS) {
+          void finish();
+          return;
+        }
         if (phase.current !== "idle") return;
         phase.current = "opening";
+        pressedAt = performance.now();
         // Stop the loop before opening the mic. On a laptop there is no headset:
         // whatever is playing goes out the speakers, straight back into the mic,
         // and then gets multiplied by the normalizer. Playback policy belongs
         // here rather than in the port — React already owns `engine` (see
         // `onStop` above), and the port stays free of opinions about transport.
         engine.stop();
-        onOpening();
-        try { await sound.startRecording(); } catch (err) { console.error("mic open failed", err); phase.current = "idle"; onError(); return; }
-        if ((phase.current as RecPhase) === "stopping") void finish();
-        else phase.current = "recording";
-      } else {
-        if (phase.current === "recording") void finish();
-        else if (phase.current === "opening") phase.current = "stopping";
-      }
+        setMicOpen(true);
+        setStatus(openingStatus);
+        try { await sound.startRecording(); } catch (err) { console.error("mic open failed", err); phase.current = "idle"; setMicOpen(false); setStatus(noMicStatus); return; }
+        const now = phase.current as HoldPhase;
+        if (now === "tapped") latch();
+        else if (now === "opening") phase.current = "recording";
+      };
     };
 
     // My Voice ─────────────────────────────────────────────
     const onVoiceRecord = holdRecord(
       voicePhase,
-      () => setVoiceStatus("Recording… let go to stop!"),
-      () => setVoiceStatus("No mic? No problem — try the Sound Pads!"),
+      setVoiceStatus,
+      "Recording… let go to stop!",
+      "No mic? No problem — try the Sound Pads!",
       (bufferId) => {
         const clip: Clip = { id: uniqueId("clip-voice"), source: { kind: "recording", bufferId }, effects: [], color: "#ff5d8f", label: nextRecordingLabel(getProject(), "My Voice") };
         dispatch({ type: "addClip", clip });
@@ -629,8 +672,9 @@ export const Workshop: FC = () => {
     // Voice Keys ───────────────────────────────────────────
     const onKeysRecord = holdRecord(
       keysPhase,
-      () => setKeysStatus("Singing… let go to stop! (try one long 'aaah')"),
-      () => setKeysStatus("No mic? Try the Magic Pad!"),
+      setKeysStatus,
+      "Singing… let go to stop! (try one long 'aaah')",
+      "No mic? Try the Magic Pad!",
       (bufferId) => {
         const clip: Clip = { id: uniqueId("clip-keys"), source: { kind: "recording", bufferId }, effects: [], color: "#ffd166", label: nextRecordingLabel(getProject(), "Voice Keys") };
         dispatch({ type: "addClip", clip });
@@ -813,7 +857,7 @@ export const Workshop: FC = () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       subs.forEach(([ev, fn]) => EventBus.off(ev as never, fn as any));
     };
-  }, [dispatch, dispatchAll, engine, sound, rng, getProject, surprise]);
+  }, [dispatch, dispatchAll, engine, sound, rng, getProject, surprise, abandonTake]);
 
   // Phaser owns nav, tools, transport and the grid. The notice floats above it.
   return (

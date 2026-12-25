@@ -491,6 +491,49 @@ test("a car tap waits for an explicit edit, tarp, or close choice", async ({ pag
   expect(await menuVisible()).toBe(false);
 });
 
+test("tapping the engine toots it, once at a time, and never rides or opens anything", async ({
+  page,
+}) => {
+  await bootV3(page);
+  const point = await page.evaluate(() => {
+    const scene = (window as any).__ibeetkidz_test__.getScene();
+    const engine = scene.locoRoot.getByName("track-engine");
+    (window as any).__engine = engine;
+    const b = engine.getBounds();
+    const rect = scene.game.canvas.getBoundingClientRect();
+    return {
+      x: rect.left + (b.centerX * rect.width) / scene.scale.width,
+      y: rect.top + (b.centerY * rect.height) / scene.scale.height,
+    };
+  });
+  const puffs = () =>
+    page.evaluate(
+      () => (window as any).__ibeetkidz_test__.getScene().smoke.filter((p: any) => p.visible).length,
+    );
+  expect(await puffs()).toBe(0);
+  const parked = (await state(page)).pos;
+
+  await page.mouse.click(point.x, point.y);
+  await expect.poll(puffs).toBe(3);
+  // Hammering it while it toots adds nothing and leaves the engine on the rail.
+  await page.mouse.click(point.x, point.y);
+  await page.mouse.click(point.x, point.y);
+  expect(await puffs()).toBe(3);
+  await expect.poll(() => page.evaluate(() => (window as any).__engine.y)).toBe(0);
+  await expect.poll(puffs, { timeout: 8000 }).toBe(0);
+  expect((await state(page)).pos).toBe(parked);
+});
+
+test("an upright phone shows the turn-me picture, a sideways one does not", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("button", { name: /tap to start/i }).click();
+  await expect(page.locator("#turn-phone")).toBeVisible();
+  await expect(page.locator("#turn-phone")).toHaveCSS("pointer-events", "none");
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.locator("#turn-phone")).toBeHidden();
+});
+
 test("the speed slider sets the speed once, where it is let go", async ({ page }) => {
   page.on("pageerror", (e) => console.log("[page-crash]", e.message));
   await page.goto("/");
@@ -816,6 +859,20 @@ test("a tunnel enters, scrolls with the train, and exits instead of dimming in p
   const outside = (await state(page)).tunnel;
   expect(outside.enclosureWidth).toBe(0);
   expect(outside.daylightWidth).toBe(2560);
+});
+
+test("leaving the train while its song is being made breaks nothing", async ({ page }) => {
+  const crashes: string[] = [];
+  page.on("pageerror", (error) => crashes.push(error.message));
+  await bootV3(page);
+  await emit(page, "transport-play", "ride");
+  await emit(page, "track-mode-toggled", "tunnel");
+  await expect.poll(async () => (await state(page)).tunnel.phase).not.toBe("off");
+  await emit(page, "track-send");
+  await emit(page, "track-nav", "map");
+  await waitForScene(page, "MapScene");
+  await page.waitForTimeout(1500);
+  expect(crashes).toEqual([]);
 });
 
 test("stacked hill support stays visible inside the tunnel", async ({ page }, testInfo) => {

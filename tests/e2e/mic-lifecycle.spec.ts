@@ -84,3 +84,50 @@ test("leaving Workshop cancels opening and live microphone takes", async ({ page
   await expect.poll(() => trackState(page, 1)).toBe("ended");
   expect(await recordingClipCount(page)).toBe(0);
 });
+
+const voicePanel = (page: Page) =>
+  page.evaluate(() => {
+    const panel = (window as any).__ibeetkidz_test__.getScene().toolPanels["record-voicefx"];
+    return { button: panel.recordBtn.label.text as string, status: panel.status.text as string };
+  });
+
+/** The record button's middle, in page pixels. */
+const recordButtonAt = (page: Page) =>
+  page.evaluate(() => {
+    const scene = (window as any).__ibeetkidz_test__.getScene();
+    const { centerX, centerY } = scene.toolPanels["record-voicefx"].recordBtn.container.getBounds();
+    const canvas = scene.game.canvas.getBoundingClientRect();
+    return {
+      x: canvas.left + (centerX * canvas.width) / scene.scale.width,
+      y: canvas.top + (centerY * canvas.height) / scene.scale.height,
+    };
+  });
+
+test("tapping the record button records until the next tap", async ({ page }) => {
+  await instrumentMic(page);
+  await boot(page);
+  await go(page, "workshop", "WorkshopScene");
+  await page.evaluate(() => (window as any).__ibeetkidz_test__.emit("workshop-open-tool", "record-voicefx"));
+  await expect.poll(async () => (await voicePanel(page)).button).toBe("RECORD");
+  const at = await recordButtonAt(page);
+
+  // Even when the finger is gone before the mic opens, as it is the first time,
+  // while the browser asks for permission.
+  await page.evaluate(() => { window.__ibkMicAudit!.delayMs = 300; });
+  await page.mouse.click(at.x, at.y);
+  await expect.poll(() => trackState(page, 0)).toBe("live");
+  await page.waitForTimeout(1200);
+  expect(await trackState(page, 0)).toBe("live");
+  expect(await voicePanel(page)).toEqual({ button: "STOP", status: "Recording… tap again to stop!" });
+
+  await page.mouse.click(at.x, at.y);
+  await expect.poll(() => trackState(page, 0)).toBe("ended");
+  await expect.poll(async () => (await voicePanel(page)).button).not.toBe("STOP");
+
+  // DONE works while a tapped recording is running, and lets go of the mic.
+  await page.mouse.click(at.x, at.y);
+  await expect.poll(() => trackState(page, 1)).toBe("live");
+  await expect.poll(async () => (await voicePanel(page)).status).toBe("Recording… tap again to stop!");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => trackState(page, 1)).toBe("ended");
+});
