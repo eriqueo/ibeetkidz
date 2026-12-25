@@ -67,6 +67,9 @@ export interface EventMap {
   "track-car-edit": [instanceId: string];
   // Phaser -> React (Track v3): the engine was tapped — sound its whistle.
   "track-whistle": [];
+  // Phaser -> React (Track v3): a rider was tapped — play their instrument once.
+  // `tap` counts that rider's taps, so a run of them makes a tune.
+  "track-rider-tapped": [instanceId: string, riderKey: string, tap: number];
   // Phaser -> React (Track v3): the CLEAR plaque — empty the whole train.
   // Destructive, so React answers with ONE undo step and a "put it back" chip.
   "track-clear-train": [];

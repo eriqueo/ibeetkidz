@@ -12,6 +12,7 @@ import { isTerrainKind } from "../core/terrain.ts";
 import { laneGroup } from "../core/lane-color.ts";
 import { riderSprite } from "../game/instrument-station.ts";
 import { TrackModeIntentCoordinator } from "../game/track-mode-intent.ts";
+import { jamSound } from "../game/rider-jam.ts";
 import {
   TRACK_TOOLBAR_IDS,
   type TrackToolbarId,
@@ -314,6 +315,12 @@ export const Track: FC = () => {
       toot();
       window.setTimeout(toot, 260);
     };
+    // Tap a rider → they play along, on top of whatever the train is playing.
+    const onRider = (instanceId: string, riderKey: string, tap: number) => {
+      const jam = jamSound(projectRef.current, instanceId, riderKey, tap);
+      if (jam?.kind === "clip") sound.play(jam.clip, jam.volume);
+      else if (jam) sound.previewNote(jam.note, jam.instrument, jam.volume);
+    };
     // CLEAR → empty the whole train as ONE undo step, with the "put it back"
     // chip (removing the kid's whole build is exactly what the chip is for).
     // The ride stops too: with no train there is nothing to ride.
@@ -372,6 +379,7 @@ export const Track: FC = () => {
     EventBus.on("track-car-mute-toggled", onMuteToggle);
     EventBus.on("track-car-edit", onCarEdit);
     EventBus.on("track-whistle", onWhistle);
+    EventBus.on("track-rider-tapped", onRider);
     EventBus.on("track-clear-train", onClearTrain);
     EventBus.on("terrain-picked", onTerrain);
     EventBus.on("track-mode-toggled", onMode);
@@ -389,6 +397,7 @@ export const Track: FC = () => {
       EventBus.off("track-car-mute-toggled", onMuteToggle);
       EventBus.off("track-car-edit", onCarEdit);
       EventBus.off("track-whistle", onWhistle);
+      EventBus.off("track-rider-tapped", onRider);
       EventBus.off("track-clear-train", onClearTrain);
       EventBus.off("terrain-picked", onTerrain);
       EventBus.off("track-mode-toggled", onMode);

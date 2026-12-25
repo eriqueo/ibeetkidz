@@ -144,6 +144,10 @@ export interface V3Car {
   readonly crew: readonly string[];
 }
 
+/** Taps closer together than this are one tap: faster only stacks up noise. */
+const RIDER_TAP_MS = 90;
+const NOTE_COLORS = ["#ffd166", "#ff5d8f", "#7ae582", "#5cc8ff", "#c69cff"] as const;
+
 interface TrackChromeObject extends Phaser.GameObjects.GameObject {
   readonly alpha: number;
   input: Phaser.Types.Input.InteractiveObject | null;
@@ -1880,6 +1884,71 @@ export class TrackV3Scene extends Phaser.Scene {
     return true;
   }
 
+  /** Tap a rider and they jump up and play. Sounds on the press, like a drum, and
+   *  the reach goes past the art because small fingers land beside small animals. */
+  private makeRiderPlayable(
+    img: Phaser.GameObjects.Image,
+    instanceId: string,
+    riderKey: string,
+    reach: number,
+  ): void {
+    const { width, height } = img;
+    const side = Math.max(0, (reach / img.scaleX - width) / 2);
+    img
+      .setName(`track-rider:${instanceId}:${riderKey}`)
+      .setInteractive({
+        hitArea: new Phaser.Geom.Rectangle(-side, -height * 0.4, width + side * 2, height * 1.4),
+        hitAreaCallback: Phaser.Geom.Rectangle.Contains,
+        useHandCursor: true,
+      });
+    const rest = { y: img.y, scale: img.scaleX };
+    let taps = 0;
+    let lastTap = -Infinity;
+    img.on("pointerdown", () => {
+      if (this.time.now - lastTap < RIDER_TAP_MS) return;
+      lastTap = this.time.now;
+      EventBus.emit("track-rider-tapped", instanceId, riderKey, taps++);
+      this.tweens.killTweensOf(img);
+      img.setPosition(img.x, rest.y).setScale(rest.scale * 1.12, rest.scale * 0.88).setAngle(0);
+      this.tweens.add({ targets: img, y: rest.y - 44, duration: 150, yoyo: true, ease: "Quad.easeOut" });
+      this.tweens.add({
+        targets: img,
+        scaleX: rest.scale,
+        scaleY: rest.scale,
+        angle: { from: taps % 2 ? -10 : 10, to: 0 },
+        duration: 320,
+        ease: "Back.easeOut",
+      });
+      this.throwNote(img, taps);
+    });
+  }
+
+  /** A music note pops off a rider's head and drifts away. */
+  private throwNote(rider: Phaser.GameObjects.Image, tap: number): void {
+    const at = rider.getWorldTransformMatrix();
+    const note = this.add
+      .text(at.tx, at.ty - 130 * at.scaleY, tap % 3 ? "♪" : "♫", {
+        fontFamily: "sans-serif",
+        fontSize: "76px",
+        color: NOTE_COLORS[tap % NOTE_COLORS.length]!,
+        stroke: "#1a1526",
+        strokeThickness: 10,
+      })
+      .setOrigin(0.5)
+      .setName("track-note")
+      .setDepth(DEPTH.train + 0.5);
+    this.tweens.add({
+      targets: note,
+      x: note.x + (tap % 2 ? 70 : -70),
+      y: note.y - 190,
+      angle: tap % 2 ? 24 : -24,
+      alpha: { from: 1, to: 0, ease: "Cubic.easeIn" },
+      duration: 1100,
+      ease: "Quad.easeOut",
+      onComplete: () => note.destroy(),
+    });
+  }
+
   private tooting = false;
 
   /** The engine was tapped. One toot at a time, however fast the tapping. */
@@ -2239,7 +2308,10 @@ export class TrackV3Scene extends Phaser.Scene {
     const key = car.muted ? "covered" : `${car.crew.join("|")}@${car.carType}`;
     if (key === s.crewDrawn) return;
     s.crewDrawn = key;
-    s.riderImgs.forEach((img) => img.destroy());
+    s.riderImgs.forEach((img) => {
+      this.tweens.killTweensOf(img);
+      img.destroy();
+    });
     s.riderImgs = [];
     if (car.muted) return;
 
@@ -2271,6 +2343,8 @@ export class TrackV3Scene extends Phaser.Scene {
         return;
       }
       s.root.addAt(img, 0); // GAME_FEEL Law 3: car body naturally occludes lower torso
+      // Each rider is as wide to the finger as their share of the roof.
+      this.makeRiderPlayable(img, car.id, spriteKey, geom.safeSpan / car.crew.length);
       s.riderImgs.push(img);
     });
   }
