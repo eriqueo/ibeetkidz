@@ -3,6 +3,7 @@ import Phaser from "phaser";
 import { EventBus } from "../EventBus.ts";
 import { MELODY_ROWS } from "../../core/scale.ts";
 import type { EffectId } from "../../core/types.ts";
+import { bindHold } from "../press.ts";
 import {
   BaseToolPanel,
   FONT,
@@ -10,6 +11,7 @@ import {
   PanelButton,
   TEXT,
   gridIn,
+  type Box,
   type ToolModel,
 } from "./panel-chrome.ts";
 
@@ -28,6 +30,33 @@ const FX_TILES: { id: EffectId; label: string; color: number }[] = [
 
 const FX_CAPTION_COLS = Math.max(...FX_TILES.map((t) => t.label.length));
 
+/** The record button's light: dark red when the mic is off, blinking bright red while
+ *  it is on. A child who can't read STOP can still see that something is listening. */
+class RecordLamp {
+  private readonly dot: Phaser.GameObjects.Arc;
+  private blink?: Phaser.Tweens.Tween | undefined;
+
+  constructor(private readonly scene: Phaser.Scene, button: PanelButton) {
+    this.dot = scene.add.circle(0, 0, 10, LAMP_OFF).setStrokeStyle(4, 0x1a1210);
+    button.container.add(this.dot);
+  }
+
+  place(button: Box): void {
+    this.dot.setRadius(button.h * 0.2).setX(-button.w * 0.38);
+  }
+
+  setOn(on: boolean): void {
+    if (on === !!this.blink) return;
+    this.blink?.remove();
+    this.blink = on
+      ? this.scene.tweens.add({ targets: this.dot, scale: 1.25, duration: 400, yoyo: true, repeat: -1 })
+      : undefined;
+    this.dot.setScale(1).setFillStyle(on ? LAMP_ON : LAMP_OFF);
+  }
+}
+const LAMP_OFF = 0x8c2a2a;
+const LAMP_ON = 0xff3b30;
+
 // ── My Voice ──────────────────────────────────────────────────────────────────
 export class VoiceToolPanel extends BaseToolPanel {
   private static readonly PLATE = {
@@ -39,6 +68,7 @@ export class VoiceToolPanel extends BaseToolPanel {
   } as const;
 
   private recordBtn!: PanelButton;
+  private lamp!: RecordLamp;
   private status!: Phaser.GameObjects.Text;
   private fxBtns: { id: EffectId; btn: PanelButton }[] = [];
   private static readonly FX_SOCKETS = [0, 1, 2, 3, 5, 6] as const;
@@ -49,11 +79,9 @@ export class VoiceToolPanel extends BaseToolPanel {
 
   protected buildContent(): void {
     this.mountPlate("panel-voice");
-    this.recordBtn = new PanelButton(this.scene, "HOLD TO RECORD", () => {}, 0x7a2540);
-    this.recordBtn.container
-      .on("pointerdown", () => EventBus.emit("tool-voice-record", true))
-      .on("pointerup", () => EventBus.emit("tool-voice-record", false))
-      .on("pointerout", () => EventBus.emit("tool-voice-record", false));
+    this.recordBtn = new PanelButton(this.scene, "RECORD", () => {}, 0x7a2540);
+    bindHold(this.recordBtn.container, (down) => EventBus.emit("tool-voice-record", down));
+    this.lamp = new RecordLamp(this.scene, this.recordBtn);
     this.status = this.scene.add.text(0, 0, "", { fontFamily: FONT, fontSize: "10px", color: this.plateImg ? TEXT : INK, align: "center" }).setOrigin(0.5);
     this.fxBtns = FX_TILES.map((t) => ({
       id: t.id,
@@ -82,6 +110,7 @@ export class VoiceToolPanel extends BaseToolPanel {
     const sendB = at ? at(P.sendB) : { x: i.x + sw + sgap, y: sy, w: sw, h: sh };
 
     this.recordBtn.place(rec, Math.max(11, rec.h * 0.22));
+    this.lamp.place(rec);
     this.status.setPosition(i.x + i.w / 2, statusY).setFontSize(Math.max(9, i.h * 0.03));
     const sockets = gridIn(fx, 4, 2);
     VoiceToolPanel.FX_SOCKETS.forEach((socket, k) => {
@@ -94,7 +123,9 @@ export class VoiceToolPanel extends BaseToolPanel {
 
   apply(model: ToolModel): void {
     const v = model.voice;
-    this.recordBtn.setText(v.hasClip ? "RECORD AGAIN" : "HOLD TO RECORD");
+    this.recordBtn.setText(v.recording ? "STOP" : v.hasClip ? "RECORD AGAIN" : "RECORD");
+    this.recordBtn.setLatched(v.recording);
+    this.lamp.setOn(v.recording);
     this.status.setText(v.status);
     this.fxBtns.forEach(({ id, btn }) => {
       btn.setVisible(v.hasClip);
@@ -121,6 +152,7 @@ export class VoiceKeysToolPanel extends BaseToolPanel {
   } as const;
 
   private recordBtn!: PanelButton;
+  private lamp!: RecordLamp;
   private status!: Phaser.GameObjects.Text;
   private keys: PanelButton[] = [];
   private pending = false;
@@ -129,11 +161,9 @@ export class VoiceKeysToolPanel extends BaseToolPanel {
 
   protected buildContent(): void {
     this.mountPlate("panel-keys");
-    this.recordBtn = new PanelButton(this.scene, "HOLD TO SING", () => {}, 0x7a6a25);
-    this.recordBtn.container
-      .on("pointerdown", () => EventBus.emit("tool-keys-record", true))
-      .on("pointerup", () => EventBus.emit("tool-keys-record", false))
-      .on("pointerout", () => EventBus.emit("tool-keys-record", false));
+    this.recordBtn = new PanelButton(this.scene, "SING", () => {}, 0x7a6a25);
+    bindHold(this.recordBtn.container, (down) => EventBus.emit("tool-keys-record", down));
+    this.lamp = new RecordLamp(this.scene, this.recordBtn);
     this.status = this.scene.add.text(0, 0, "", { fontFamily: FONT, fontSize: "10px", color: this.plateImg ? TEXT : INK, align: "center" }).setOrigin(0.5);
     this.keys = Array.from({ length: MELODY_ROWS }, (_, row) =>
       new PanelButton(this.scene, "", () => EventBus.emit("tool-keys-audition", row), 0x6a5520));
@@ -154,6 +184,7 @@ export class VoiceKeysToolPanel extends BaseToolPanel {
     const keys = at ? at(P.keys) : { x: i.x, y: i.y + i.h * 0.38, w: i.w, h: i.h * 0.4 };
 
     this.recordBtn.place(rec, Math.max(11, rec.h * 0.22));
+    this.lamp.place(rec);
     this.status.setPosition(i.x + i.w / 2, statusY).setFontSize(Math.max(9, i.h * 0.03));
     gridIn(keys, this.keys.length, 1, 0.012).forEach((b, idx) =>
       this.keys[idx]?.place(b, Math.max(9, b.w * 0.3)));
@@ -161,7 +192,9 @@ export class VoiceKeysToolPanel extends BaseToolPanel {
 
   apply(model: ToolModel): void {
     const k = model.keys;
-    this.recordBtn.setText(k.hasClip ? "SING AGAIN" : "HOLD TO SING");
+    this.recordBtn.setText(k.recording ? "STOP" : k.hasClip ? "SING AGAIN" : "SING");
+    this.recordBtn.setLatched(k.recording);
+    this.lamp.setOn(k.recording);
     this.status.setText(k.status);
     this.keys.forEach((key, idx) => {
       key.setVisible(k.hasClip);

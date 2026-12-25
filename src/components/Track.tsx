@@ -7,6 +7,7 @@ import { EventBus } from "../game/EventBus.ts";
 import { TrackScene, type TrackCar } from "../game/scenes/TrackScene.ts";
 import { TrackV3Scene } from "../game/scenes/TrackV3Scene.ts";
 import { carCargo, carIdentities, carLiveries } from "../core/car-identity.ts";
+import { degreeToNote } from "../core/scale.ts";
 import { isTerrainKind } from "../core/terrain.ts";
 import { laneGroup } from "../core/lane-color.ts";
 import { riderSprite } from "../game/instrument-station.ts";
@@ -200,6 +201,11 @@ export const Track: FC = () => {
   }, [pushModesToScene]);
 
   const handleSceneReady = useCallback((scene: import("phaser").Scene) => {
+    // A song still being made can outlast the screen; it must not reach a closed scene.
+    scene.events.once("shutdown", () => {
+      v3Ref.current = null;
+      sceneRef.current = null;
+    });
     if (scene instanceof TrackV3Scene) {
       v3Ref.current = scene;
       scene.setCars(v3CarsRef.current);
@@ -298,6 +304,16 @@ export const Track: FC = () => {
       dispatch({ type: "selectCar", partId: slot.partId });
       dispatch({ type: "setActiveView", view: "workshop" });
     };
+    // Tap the engine → "toot-toot", as a chord from the song's own scale so it
+    // fits in with whatever the train is playing.
+    const onWhistle = () => {
+      const { scaleId, keyId } = projectRef.current;
+      const toot = () => {
+        for (const row of [0, 2, 4]) sound.previewNote(degreeToNote(scaleId, keyId, row), "organ", 0.5);
+      };
+      toot();
+      window.setTimeout(toot, 260);
+    };
     // CLEAR → empty the whole train as ONE undo step, with the "put it back"
     // chip (removing the kid's whole build is exactly what the chip is for).
     // The ride stops too: with no train there is nothing to ride.
@@ -355,6 +371,7 @@ export const Track: FC = () => {
     EventBus.on("track-nav", onNav);
     EventBus.on("track-car-mute-toggled", onMuteToggle);
     EventBus.on("track-car-edit", onCarEdit);
+    EventBus.on("track-whistle", onWhistle);
     EventBus.on("track-clear-train", onClearTrain);
     EventBus.on("terrain-picked", onTerrain);
     EventBus.on("track-mode-toggled", onMode);
@@ -371,13 +388,14 @@ export const Track: FC = () => {
       EventBus.off("track-nav", onNav);
       EventBus.off("track-car-mute-toggled", onMuteToggle);
       EventBus.off("track-car-edit", onCarEdit);
+      EventBus.off("track-whistle", onWhistle);
       EventBus.off("track-clear-train", onClearTrain);
       EventBus.off("terrain-picked", onTerrain);
       EventBus.off("track-mode-toggled", onMode);
       EventBus.off("track-backwards-toggled", onBackwards);
       EventBus.off("track-toolbar-toggled", onToolbarToggled);
     };
-  }, [dispatch, dispatchAll, engine, pushModesToScene, reconcileStoppedRideVisuals]);
+  }, [dispatch, dispatchAll, engine, pushModesToScene, reconcileStoppedRideVisuals, sound]);
 
   // SEND flow: the scene owns the plaque + result panel (in-scene, charter-
   // styled); this side owns the audio render and the share/download side

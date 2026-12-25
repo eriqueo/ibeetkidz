@@ -32,6 +32,17 @@ import { type ToolModel } from "../game/tool-panels.ts";
 import { soundIconFrame } from "../game/ui-sprites.ts";
 
 type RecPhase = "idle" | "opening" | "recording" | "stopping";
+/** Hold-to-record, plus what small children do instead: "tapped" is a press let go
+ *  before the mic opened, "latched" a mic left on by a tap until the next tap. */
+type HoldPhase = "idle" | "opening" | "tapped" | "recording" | "latched" | "stopping";
+/** A press shorter than this is a tap, not a hold. */
+const TAP_MS = 400;
+/** A second tap this soon is excitement, not "stop" — the take would be empty. */
+const TAP_SETTLE_MS = 500;
+/** A take started by a tap ends by itself, in case the child wanders off. */
+const TAP_TAKE_MS = 10_000;
+const VOICE_HINT = "Tap or hold the button to record!";
+const KEYS_HINT = "Tap or hold the button and sing one sound!";
 
 let carSeq = 0;
 const newCarId = (): string => `car-${Date.now().toString(36)}-${carSeq++}`;
@@ -77,9 +88,9 @@ export const Workshop: FC = () => {
 
   // Per-tool transient view state (the takes being shaped + status lines).
   const [voiceClipId, setVoiceClipId] = useState<string | null>(null);
-  const [voiceStatus, setVoiceStatus] = useState("Hold the mic to record!");
+  const [voiceStatus, setVoiceStatus] = useState(VOICE_HINT);
   const [keysClipId, setKeysClipId] = useState<string | null>(null);
-  const [keysStatus, setKeysStatus] = useState("Hold the mic and sing one sound!");
+  const [keysStatus, setKeysStatus] = useState(KEYS_HINT);
   const [magicClipId, setMagicClipId] = useState<string | null>(null);
   const [magicRecording, setMagicRecording] = useState(false);
   const [magicWave, setMagicWave] = useState<ThereminWave>("triangle");
@@ -94,8 +105,11 @@ export const Workshop: FC = () => {
   const magicPhase = useRef<RecPhase>("idle");
   const magicGeneration = useRef(0);
   const editMelodyRef = useRef(editMelodyId); editMelodyRef.current = editMelodyId;
-  const voicePhase = useRef<RecPhase>("idle");
-  const keysPhase = useRef<RecPhase>("idle");
+  // One microphone, so one phase for both record buttons. `micTake` numbers the takes:
+  // anything still pending for an older number must leave the current one alone.
+  const micPhase = useRef<HoldPhase>("idle");
+  const micTake = useRef(0);
+  const [micOpen, setMicOpen] = useState(false);
 
   const liveries = useMemo(() => carLiveries(project.parts), [project.parts]);
 
@@ -237,8 +251,8 @@ export const Workshop: FC = () => {
     const melodyCells = Array.from({ length: MELODY_ROWS }, (_, degree) =>
       Array.from({ length: STEP_COUNT }, (_, step) => editLayer?.notes[step]?.some((n) => n.row === degree) ?? false));
     return {
-      voice: { hasClip: has(voiceClipId), status: voiceStatus, effects: voiceClipId ? (project.clips[voiceClipId]?.effects.map((e) => e.id) ?? []) : [], onHome: onHome(voiceClipId) },
-      keys: { hasClip: has(keysClipId), status: keysStatus, keyLabels, onHome: onHome(keysClipId) },
+      voice: { recording: micOpen, hasClip: has(voiceClipId), status: voiceStatus, effects: voiceClipId ? (project.clips[voiceClipId]?.effects.map((e) => e.id) ?? []) : [], onHome: onHome(voiceClipId) },
+      keys: { recording: micOpen, hasClip: has(keysClipId), status: keysStatus, keyLabels, onHome: onHome(keysClipId) },
       pads,
       padsFull: layers.length >= VISIBLE_LANE_CAP,
       percussion,
@@ -256,7 +270,7 @@ export const Workshop: FC = () => {
         volume: editLayer?.volume ?? 1,
       },
     };
-  }, [project, layers, voiceClipId, voiceStatus, keysClipId, keysStatus, magicClipId, magicRecording, magicWave, magicStatus, editMelodyId]);
+  }, [project, layers, voiceClipId, voiceStatus, keysClipId, keysStatus, magicClipId, magicRecording, magicWave, magicStatus, editMelodyId, micOpen]);
 
   // Undo can remove the lane an open editor was pointing at.
   const activeTool = openTool === "melody-editor" && !toolModel.melody.active ? null : openTool;
@@ -272,30 +286,33 @@ export const Workshop: FC = () => {
     sceneRef.current = scene as WorkshopScene;
     sceneRef.current.setModel(modelRef.current);
     sceneRef.current.setToolModel(toolModelRef.current);
-    sceneRef.current.setCanDismiss(() => voicePhase.current === "idle" && keysPhase.current === "idle");
+    // A finger holding the record button can't be meaning to leave.
+    sceneRef.current.setCanDismiss(() => !["opening", "recording"].includes(micPhase.current));
   }, []);
 
   useEffect(() => { sceneRef.current?.setModel(model); }, [model]);
   useEffect(() => { sceneRef.current?.setToolModel(toolModel); }, [toolModel]);
 
-  // A held pointer belongs to this mounted Workshop. Navigation destroys its
-  // release listener, so explicitly abandon any opening/live mic take here;
-  // otherwise the singleton audio adapter keeps the browser mic alive in Map,
-  // Yard, or Track until the 30-second safety cap. `cancelRecording` also owns
-  // the getUserMedia race where permission resolves after this cleanup.
-  useEffect(() => () => {
-    const hasAbandonedTake = voicePhase.current !== "idle" || keysPhase.current !== "idle";
-    voicePhase.current = "idle";
-    keysPhase.current = "idle";
-    if (hasAbandonedTake) sound.cancelRecording();
+  // A take already stopping has let go of the mic and is kept. `cancelRecording` also
+  // owns the getUserMedia race where permission resolves after this.
+  const abandonTake = useCallback((): void => {
+    if (micPhase.current === "idle" || micPhase.current === "stopping") return;
+    micTake.current++;
+    micPhase.current = "idle";
+    setMicOpen(false);
+    setVoiceStatus(VOICE_HINT);
+    setKeysStatus(KEYS_HINT);
+    sound.cancelRecording();
   }, [sound]);
 
-  // Open/close the Phaser tool panel; release the theremin whenever a tool closes.
+  // Open/close the Phaser tool panel; release the mic and theremin whenever a tool closes,
+  // however it closes: DONE, PUT IN CAR, or leaving the Workshop.
   useEffect(() => {
     sceneRef.current?.setActiveTool(activeTool);
     const generation = magicGeneration.current;
     return () => {
       sound.thereminOff();
+      abandonTake();
       if (activeTool === "theremin-xy") {
         magicGeneration.current = generation + 1;
         magicPhase.current = "idle";
@@ -304,7 +321,7 @@ export const Workshop: FC = () => {
         setMagicStatus("Drag your finger to play!");
       }
     };
-  }, [activeTool, sound]);
+  }, [activeTool, sound, abandonTake]);
 
   // Build this car's voices while the kid is still looking at it, so the
   // first PLAY does not freeze on them — the same rehearsal the Track runs
@@ -529,42 +546,80 @@ export const Workshop: FC = () => {
       if (armed) window.setTimeout(() => sound.previewNote(v.note, v.instrument, v.volume), 160);
     };
 
-    // Generic hold-to-record state machine (mic), reused by Voice + Keys. The
-    // phase ref survives the mic-open await so a quick release never sticks open.
+    // Generic record-button state machine (mic), reused by Voice + Keys. Holding
+    // records until release. A tap — which is what a small child does, and which
+    // used to answer "No mic?" — leaves the mic on until the next tap.
     const holdRecord = (
-      phase: { current: RecPhase },
-      onOpening: () => void,
-      onError: () => void,
+      setStatus: (status: string) => void,
+      openingStatus: string,
+      noMicStatus: string,
       onFinish: (bufferId: string) => void,
-    ) => async (start: boolean): Promise<void> => {
+    ) => {
+      let pressedAt = 0;
+      let latchedAt = 0;
+      const phase = micPhase;
       const finish = async (): Promise<void> => {
+        phase.current = "stopping";
+        setMicOpen(false);
+        try { onFinish(await sound.stopRecording()); } catch (err) { console.warn("mic take was unusable", err); setStatus("Oops, I missed that! Try again."); }
         phase.current = "idle";
-        try { onFinish(await sound.stopRecording()); } catch (err) { console.error("mic stop failed", err); onError(); }
       };
-      if (start) {
+      const latch = (): void => {
+        const take = micTake.current;
+        phase.current = "latched";
+        latchedAt = performance.now();
+        setStatus("Recording… tap again to stop!");
+        window.setTimeout(() => {
+          if (take === micTake.current && phase.current === "latched") void finish();
+        }, TAP_TAKE_MS);
+      };
+      return async (down: boolean): Promise<void> => {
+        if (!down) {
+          if (phase.current === "opening") phase.current = "tapped";
+          else if (phase.current === "recording") {
+            if (performance.now() - pressedAt < TAP_MS) latch();
+            else void finish();
+          }
+          return;
+        }
+        if (phase.current === "latched" && performance.now() - latchedAt > TAP_SETTLE_MS) {
+          void finish();
+          return;
+        }
         if (phase.current !== "idle") return;
         phase.current = "opening";
+        const take = ++micTake.current;
+        pressedAt = performance.now();
         // Stop the loop before opening the mic. On a laptop there is no headset:
         // whatever is playing goes out the speakers, straight back into the mic,
         // and then gets multiplied by the normalizer. Playback policy belongs
         // here rather than in the port — React already owns `engine` (see
         // `onStop` above), and the port stays free of opinions about transport.
         engine.stop();
-        onOpening();
-        try { await sound.startRecording(); } catch (err) { console.error("mic open failed", err); phase.current = "idle"; onError(); return; }
-        if ((phase.current as RecPhase) === "stopping") void finish();
-        else phase.current = "recording";
-      } else {
-        if (phase.current === "recording") void finish();
-        else if (phase.current === "opening") phase.current = "stopping";
-      }
+        setMicOpen(true);
+        setStatus(openingStatus);
+        try {
+          await sound.startRecording();
+        } catch (err) {
+          console.error("mic open failed", err);
+          if (take !== micTake.current) return;
+          phase.current = "idle";
+          setMicOpen(false);
+          setStatus(noMicStatus);
+          return;
+        }
+        if (take !== micTake.current) return;
+        const now = phase.current as HoldPhase;
+        if (now === "tapped") latch();
+        else if (now === "opening") phase.current = "recording";
+      };
     };
 
     // My Voice ─────────────────────────────────────────────
     const onVoiceRecord = holdRecord(
-      voicePhase,
-      () => setVoiceStatus("Recording… let go to stop!"),
-      () => setVoiceStatus("No mic? No problem — try the Sound Pads!"),
+      setVoiceStatus,
+      "Recording… let go to stop!",
+      "No mic? No problem — try the Sound Pads!",
       (bufferId) => {
         const clip: Clip = { id: uniqueId("clip-voice"), source: { kind: "recording", bufferId }, effects: [], color: "#ff5d8f", label: nextRecordingLabel(getProject(), "My Voice") };
         dispatch({ type: "addClip", clip });
@@ -628,9 +683,9 @@ export const Workshop: FC = () => {
 
     // Voice Keys ───────────────────────────────────────────
     const onKeysRecord = holdRecord(
-      keysPhase,
-      () => setKeysStatus("Singing… let go to stop! (try one long 'aaah')"),
-      () => setKeysStatus("No mic? Try the Magic Pad!"),
+      setKeysStatus,
+      "Singing… let go to stop! (try one long 'aaah')",
+      "No mic? Try the Magic Pad!",
       (bufferId) => {
         const clip: Clip = { id: uniqueId("clip-keys"), source: { kind: "recording", bufferId }, effects: [], color: "#ffd166", label: nextRecordingLabel(getProject(), "Voice Keys") };
         dispatch({ type: "addClip", clip });

@@ -65,6 +65,8 @@ export interface EventMap {
   // Phaser -> React (Track v3): a car on the side-scroller was tapped — select
   // that car and open the Workshop on it (edit on the fly, mid-ride included).
   "track-car-edit": [instanceId: string];
+  // Phaser -> React (Track v3): the engine was tapped — sound its whistle.
+  "track-whistle": [];
   // Phaser -> React (Track v3): the CLEAR plaque — empty the whole train.
   // Destructive, so React answers with ONE undo step and a "put it back" chip.
   "track-clear-train": [];

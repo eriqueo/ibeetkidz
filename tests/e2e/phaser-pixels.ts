@@ -6,7 +6,17 @@ export async function tapNamedPhaserObject(page: Page, name: string): Promise<vo
   await page.mouse.click(point.x, point.y);
 }
 
+/** Let the game draw. Phaser hit-tests against what its camera last drew, so a click on
+ *  a panel that is open but not yet on screen, which no child could make, goes nowhere. */
+export async function gameHasDrawn(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise<void>((resolve) => {
+    const events = (window as any).__ibeetkidz_test__.getScene().game.events;
+    events.once("postrender", () => events.once("postrender", () => resolve()));
+  }));
+}
+
 export async function namedPhaserPoint(page: Page, name: string) {
+  await gameHasDrawn(page);
   const point = await page.evaluate((objectName) => {
     const scene = (window as any).__ibeetkidz_test__.getScene();
     const find = (objects: any[]): any => {

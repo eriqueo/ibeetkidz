@@ -30,6 +30,8 @@ export const Shell: FC = () => {
   const View = VIEWS[useProject().activeView];
   return (
     <div id="app">
+      {/* Upright phones only (style.css): a picture of the phone turning over. */}
+      <div id="turn-phone" aria-hidden="true"><i /></div>
       <div className="shell-root">
         {/* The shared Phaser canvas sits OUTSIDE the view swap on purpose: it
             is what keeps one WebGL context and one TextureManager alive across

@@ -505,6 +505,13 @@ export class TrackV3Scene extends Phaser.Scene {
     const locoBody = this.add.image(0, 0, "trk-loco").setOrigin(0.5, 1);
     // Its own strip of rail, like the cars' (see `cropBodyRail`).
     locoBody.setCrop(0, 0, locoBody.width, LOCO_RAIL_TOP);
+    // Tap the engine and it toots: a little jump and three puffs of steam.
+    locoBody.setName("track-engine").setInteractive({ useHandCursor: true });
+    bindRelease(
+      locoBody,
+      () => this.tootWhistle(locoBody),
+      (pressed) => (pressed ? locoBody.setTint(0xfff0c0) : locoBody.clearTint()),
+    );
     this.locoWheels = LOCO_WHEELS.map((w) =>
       this.add.image(w.dx, -w.r, "trk-wheel").setDisplaySize(w.r * 2, w.r * 2),
     );
@@ -1845,26 +1852,53 @@ export class TrackV3Scene extends Phaser.Scene {
     }
     while (this.smokeDebt >= EVERY) {
       this.smokeDebt -= EVERY;
-      const puff = this.smoke.find((p) => !p.visible);
-      if (!puff) break;
-      puff
-        .setVisible(true)
-        .setPosition(noseX - LOCO_W * 0.34, k.railY - 210)
-        .setScale(0.5)
-        .setAlpha(0.85);
-      this.tweens.add({
-        targets: puff,
-        // Drifts up and BACKWARD along the train — the direction it would go if
-        // the train were driving forward through still air.
-        x: puff.x - 300,
-        y: puff.y - 150,
-        scale: 1.6,
-        alpha: 0,
-        duration: 2100,
-        ease: "Quad.easeOut",
-        onComplete: () => puff.setVisible(false),
-      });
+      // Drifts up and BACKWARD along the train — the direction it would go if
+      // the train were driving forward through still air.
+      if (!this.releasePuff(noseX, -300, 1.6)) break;
     }
+  }
+
+  /** One puff from the chimney. False when all of them are already in the air. */
+  private releasePuff(noseX: number, driftX: number, scale: number): boolean {
+    const puff = this.smoke.find((p) => !p.visible);
+    if (!puff) return false;
+    puff
+      .setVisible(true)
+      .setPosition(noseX - LOCO_W * 0.34, k.railY - 210)
+      .setScale(0.5)
+      .setAlpha(0.85);
+    this.tweens.add({
+      targets: puff,
+      x: puff.x + driftX,
+      y: puff.y - 150,
+      scale,
+      alpha: 0,
+      duration: 2100,
+      ease: "Quad.easeOut",
+      onComplete: () => puff.setVisible(false),
+    });
+    return true;
+  }
+
+  private tooting = false;
+
+  /** The engine was tapped. One toot at a time, however fast the tapping. */
+  private tootWhistle(engine: Phaser.GameObjects.Image): void {
+    if (this.tooting) return;
+    this.tooting = true;
+    EventBus.emit("track-whistle");
+    const { noseX } = this.consistLayout(0);
+    for (const drift of [-70, 0, 70]) this.releasePuff(noseX, drift, 2.2);
+    this.tweens.add({
+      targets: engine,
+      y: -16,
+      duration: 110,
+      yoyo: true,
+      repeat: 1,
+      ease: "Quad.easeOut",
+      onComplete: () => engine.setY(0),
+    });
+    this.time.delayedCall(700, () => { this.tooting = false; });
   }
 
   /** Draw one visible interval of the normalized hill texture. Cropping source
