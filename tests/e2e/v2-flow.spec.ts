@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { tapNamedPhaserObject } from "./phaser-pixels.ts";
+import { gameHasDrawn, tapNamedPhaserObject } from "./phaser-pixels.ts";
 
 // The v2 sprite flow. Every view — Map landing, Workshop, Yard, Track — is now a
 // pure Phaser canvas (nav + transport migrated off HTML into Tiled hit-areas), so
@@ -253,6 +253,7 @@ test("My Voice: hold-to-record captures real, non-silent audio (fake mic)", asyn
   await gotoFromMap(page, "workshop");
   await waitForScene(page, "WorkshopScene");
   await emit(page, "workshop-open-tool", "record-voicefx");
+  await gameHasDrawn(page);
 
   // Hold to record for a beat and a half of the fake mic's tone, then release.
   await emit(page, "tool-voice-record", true);

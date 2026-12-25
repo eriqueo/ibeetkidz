@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { tapNamedPhaserObject } from "./phaser-pixels.ts";
+import { betweenTaps, tapNamedPhaserObject } from "./phaser-pixels.ts";
 
 // Card C5 (approved 2026-10-05): a brand-new song opens with a starter beat in
 // car 1, and the first time the Workshop shows it, START EMPTY is offered. The
@@ -33,6 +33,8 @@ test("a new song starts with a beat, and START EMPTY takes it out (and back)", a
   // One step back, through the ordinary undo offer.
   await expect.poll(() =>
     page.evaluate(() => (window as any).__ibeetkidz_test__.getScene().undoOffer.offering)).toBe(true);
+  // It stands where START EMPTY stood.
+  await betweenTaps(page);
   await tapNamedPhaserObject(page, "undo-action");
   await expect.poll(() => laneIds(page)).toEqual(["beat-kick", "beat-snare", "beat-hihat"]);
 });
