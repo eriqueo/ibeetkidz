@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { tapMelodyCell, tapNamedPhaserObject } from "./phaser-pixels.ts";
+import { gameHasDrawn, tapMelodyCell, tapNamedPhaserObject } from "./phaser-pixels.ts";
 
 // The Track: the side-scroller, which is what you get with no flag at all as of
 // 2026-08-16. `?oval` opts back into the old ring.
@@ -522,6 +522,49 @@ test("tapping the engine toots it, once at a time, and never rides or opens anyt
   await expect.poll(() => page.evaluate(() => (window as any).__engine.y)).toBe(0);
   await expect.poll(puffs, { timeout: 8000 }).toBe(0);
   expect((await state(page)).pos).toBe(parked);
+});
+
+test("tapping a rider makes them jump, play and settle, and opens nothing", async ({ page }) => {
+  await bootV3(page);
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__ibeetkidz_test__.getScene().slots[0]?.riderImgs.length ?? 0))
+    .toBeGreaterThan(0);
+  await gameHasDrawn(page);
+  const rider = await page.evaluate(() => {
+    const scene = (window as any).__ibeetkidz_test__.getScene();
+    const img = scene.slots[0].riderImgs[0];
+    (window as any).__rider = { img, y: img.y, scale: img.scaleX };
+    const b = img.getBounds();
+    const m = img.getWorldTransformMatrix();
+    const canvas = scene.game.canvas.getBoundingClientRect();
+    const px = canvas.width / scene.scale.width;
+    return {
+      x: canvas.left + b.centerX * px,
+      y: canvas.top + (b.top + b.height * 0.35) * px,
+      reach: img.input.hitArea.width * m.scaleX * px,
+      art: b.width * px,
+    };
+  });
+  // Small fingers land beside small animals.
+  expect(rider.reach).toBeGreaterThan(rider.art * 1.5);
+  const notes = () =>
+    page.evaluate(
+      () => (window as any).__ibeetkidz_test__.getScene().children.list.filter((o: any) => o.name === "track-note").length,
+    );
+
+  await page.mouse.click(rider.x + rider.reach * 0.4, rider.y);
+  await expect.poll(notes).toBe(1);
+  expect(await page.evaluate(() => (window as any).__rider.img.y < (window as any).__rider.y)).toBe(true);
+  // Hammering keeps them on their seat afterwards, the right way up and the right size.
+  for (let i = 0; i < 6; i++) await page.mouse.click(rider.x, rider.y, { delay: 20 });
+  await expect.poll(notes, { timeout: 5000 }).toBe(0);
+  expect(
+    await page.evaluate(() => {
+      const { img, y, scale } = (window as any).__rider;
+      return [img.y === y, Math.abs(img.scaleX - scale) < 0.001, Math.abs(img.scaleY - scale) < 0.001, img.angle];
+    }),
+  ).toEqual([true, true, true, 0]);
+  expect(await page.evaluate(() => Boolean((window as any).__ibeetkidz_test__.getScene().closeCarAction))).toBe(false);
 });
 
 test("an upright phone shows the turn-me picture, a sideways one does not", async ({ page }) => {

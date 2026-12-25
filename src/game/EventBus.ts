@@ -59,6 +59,8 @@ export interface EventMap {
   "yard-nav": [view: AppView];
   // Tiled hit -> React (Track): travel to another view.
   "track-nav": [view: AppView];
+  // A tap that cannot do anything yet: bounce an arrow at this control instead.
+  "point-at": [controlName: string];
   // Phaser -> React (Track): a car on the oval was tapped — toggle its tarp
   // (mute). The payload is the train slot's instanceId.
   "track-car-mute-toggled": [instanceId: string];
@@ -67,6 +69,9 @@ export interface EventMap {
   "track-car-edit": [instanceId: string];
   // Phaser -> React (Track v3): the engine was tapped — sound its whistle.
   "track-whistle": [];
+  // Phaser -> React (Track v3): a rider was tapped — play their instrument once.
+  // `tap` counts that rider's taps, so a run of them makes a tune.
+  "track-rider-tapped": [instanceId: string, riderKey: string, tap: number];
   // Phaser -> React (Track v3): the CLEAR plaque — empty the whole train.
   // Destructive, so React answers with ONE undo step and a "put it back" chip.
   "track-clear-train": [];
@@ -188,6 +193,8 @@ export interface EventMap {
   "tool-closed": [];
   // My Voice: hold-to-record (down = true, release = false).
   "tool-voice-record": [start: boolean];
+  // My Voice: DONE during a take ends it, so the child hears it before it is put away.
+  "tool-voice-stop": [];
   // My Voice: a funny-effect switch was tapped (on → off, off → on).
   "tool-voice-fx": [effectId: EffectId];
   // My Voice: hear the take once, wearing whichever effects are on.
@@ -198,6 +205,8 @@ export interface EventMap {
   "tool-voice-send": [];
   // Voice Keys: hold-to-sing (down = true, release = false).
   "tool-keys-record": [start: boolean];
+  // Voice Keys: DONE during a take, as for My Voice.
+  "tool-keys-stop": [];
   // Voice Keys: an in-scale key was tapped (scale degree / row).
   "tool-keys-audition": [row: number];
   // Voice Keys: send the take to the car as a melody lane.

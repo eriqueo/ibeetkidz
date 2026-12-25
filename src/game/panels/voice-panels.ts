@@ -11,9 +11,9 @@ import {
   PanelButton,
   TEXT,
   gridIn,
-  type Box,
   type ToolModel,
 } from "./panel-chrome.ts";
+import { RecordLamp } from "./record-lamp.ts";
 
 function fxIconFrame(id: string): string {
   return `fx-${id.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
@@ -29,33 +29,6 @@ const FX_TILES: { id: EffectId; label: string; color: number }[] = [
 ];
 
 const FX_CAPTION_COLS = Math.max(...FX_TILES.map((t) => t.label.length));
-
-/** The record button's light: dark red when the mic is off, blinking bright red while
- *  it is on. A child who can't read STOP can still see that something is listening. */
-class RecordLamp {
-  private readonly dot: Phaser.GameObjects.Arc;
-  private blink?: Phaser.Tweens.Tween | undefined;
-
-  constructor(private readonly scene: Phaser.Scene, button: PanelButton) {
-    this.dot = scene.add.circle(0, 0, 10, LAMP_OFF).setStrokeStyle(4, 0x1a1210);
-    button.container.add(this.dot);
-  }
-
-  place(button: Box): void {
-    this.dot.setRadius(button.h * 0.2).setX(-button.w * 0.38);
-  }
-
-  setOn(on: boolean): void {
-    if (on === !!this.blink) return;
-    this.blink?.remove();
-    this.blink = on
-      ? this.scene.tweens.add({ targets: this.dot, scale: 1.25, duration: 400, yoyo: true, repeat: -1 })
-      : undefined;
-    this.dot.setScale(1).setFillStyle(on ? LAMP_ON : LAMP_OFF);
-  }
-}
-const LAMP_OFF = 0x8c2a2a;
-const LAMP_ON = 0xff3b30;
 
 // ── My Voice ──────────────────────────────────────────────────────────────────
 export class VoiceToolPanel extends BaseToolPanel {
@@ -74,6 +47,8 @@ export class VoiceToolPanel extends BaseToolPanel {
   private static readonly FX_SOCKETS = [0, 1, 2, 3, 5, 6] as const;
   private playBtn!: PanelButton;
   private sendBtn!: PanelButton;
+  private pending = false;
+  private taking = false;
 
   constructor(scene: Phaser.Scene) { super(scene, "record-voicefx", "My Voice"); }
 
@@ -134,6 +109,19 @@ export class VoiceToolPanel extends BaseToolPanel {
     this.playBtn.setVisible(v.hasClip);
     this.sendBtn.setVisible(v.hasClip);
     this.sendBtn.setEnabled(!v.onHome);
+    this.pending = v.hasClip && !v.onHome;
+    this.taking = model.taking;
+  }
+
+  /** DONE keeps the recording, as on every other panel. While one is running it stops
+   *  it first, so the child hears it; the next DONE puts it in the car. */
+  protected override onDone(): void {
+    if (this.taking) {
+      EventBus.emit("tool-voice-stop");
+      return;
+    }
+    if (this.pending) EventBus.emit("tool-voice-send");
+    EventBus.emit("tool-closed");
   }
 
   /** e2e seam: which effect switches show ON. */
@@ -156,6 +144,7 @@ export class VoiceKeysToolPanel extends BaseToolPanel {
   private status!: Phaser.GameObjects.Text;
   private keys: PanelButton[] = [];
   private pending = false;
+  private taking = false;
 
   constructor(scene: Phaser.Scene) { super(scene, "voice-keys", "Voice Keys"); }
 
@@ -171,6 +160,10 @@ export class VoiceKeysToolPanel extends BaseToolPanel {
   }
 
   protected override onDone(): void {
+    if (this.taking) {
+      EventBus.emit("tool-keys-stop");
+      return;
+    }
     if (this.pending) EventBus.emit("tool-keys-send");
     EventBus.emit("tool-closed");
   }
@@ -201,5 +194,6 @@ export class VoiceKeysToolPanel extends BaseToolPanel {
       key.setText(k.keyLabels[idx] ?? "");
     });
     this.pending = k.hasClip && !k.onHome;
+    this.taking = model.taking;
   }
 }

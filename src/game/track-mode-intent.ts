@@ -6,6 +6,8 @@ import { MODE_KINDS, type ModeKind } from "../core/terrain.ts";
 export interface TrackModeIntentPorts {
   readonly isRideActive: () => boolean;
   readonly hasTrain: () => boolean;
+  /** A tap needed a train and there is none: show the child where to go. */
+  readonly onNoTrain: () => void;
   readonly startRide: () => Promise<void>;
   readonly commitMode: (kind: ModeKind) => void;
   readonly setPendingModes: (kinds: ReadonlySet<ModeKind>) => void;
@@ -38,7 +40,11 @@ export class TrackModeIntentCoordinator {
    *  start. Once already riding, a fresh key tap retains the existing restart
    *  behavior. */
   startRide(): void {
-    if (this.disposed || !this.ports.hasTrain() || this.startFlight) return;
+    if (this.disposed || this.startFlight) return;
+    if (!this.ports.hasTrain()) {
+      this.ports.onNoTrain();
+      return;
+    }
     this.beginStart();
   }
 
@@ -50,7 +56,10 @@ export class TrackModeIntentCoordinator {
     }
     // A scenery-only transport is not a useful game state. CLEAR's existing
     // undo offer remains the route back when there is no consist to ride.
-    if (!this.ports.hasTrain()) return;
+    if (!this.ports.hasTrain()) {
+      this.ports.onNoTrain();
+      return;
+    }
 
     if (this.pending.has(kind)) this.pending.delete(kind);
     else if (this.pending.size < MODE_KINDS.length) this.pending.add(kind);

@@ -400,7 +400,8 @@ export class YardScene extends BackgroundScene {
     this.busy = true;
     this.animateDeparture(() => {
       this.busy = false;
-      EventBus.emit("yard-send-to-track");
+      // CLEAR or UNHITCH may have emptied the train while it rolled off.
+      if (this.train.length > 0) EventBus.emit("yard-send-to-track");
     });
   }
 

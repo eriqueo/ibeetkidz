@@ -20,6 +20,7 @@ export const Map: FC = () => {
     const onNav = (view: AppView): void => {
       if (view === "track" && liveTrain(projectRef.current).length === 0) {
         setToast("Build a train first! Add cars in the Yard.");
+        EventBus.emit("point-at", "hit-yard");
         window.setTimeout(() => setToast(null), 2200);
         return;
       }

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { bindHold } from "../../src/game/press.ts";
+import { bindHold, bindRelease } from "../../src/game/press.ts";
 
 const finger = () => ({ isDown: true }) as Phaser.Input.Pointer;
 
@@ -35,4 +35,19 @@ it("a press whose release never arrived does not lock the button", () => {
   (lost as { isDown: boolean }).isDown = false;
   hit.emit("pointerdown", finger());
   expect(heard).toEqual([true, true]);
+});
+
+it("a tap whose release never arrived does not deaden a release button", () => {
+  const { hit } = heldButton();
+  let fired = 0;
+  bindRelease(hit as unknown as Phaser.Events.EventEmitter, () => fired++);
+  const [lost, next, second] = [finger(), finger(), finger()];
+  hit.emit("pointerdown", lost);
+  hit.emit("pointerdown", second);
+  hit.emit("pointerup", second);
+  expect(fired).toBe(0);
+  (lost as { isDown: boolean }).isDown = false;
+  hit.emit("pointerdown", next);
+  hit.emit("pointerup", next);
+  expect(fired).toBe(1);
 });
