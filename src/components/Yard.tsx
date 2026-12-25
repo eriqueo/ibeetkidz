@@ -141,6 +141,7 @@ export const Yard: FC = () => {
         .find((car) => car.instanceId === selectedTrainRef.current);
       if (!target) {
         say("Tap a car on the train first.");
+        EventBus.emit("point-at", liveTrain(projectRef.current).length ? "yard-train:0" : "btn-add-to-train");
         return;
       }
       selectedTrainRef.current = null;
@@ -184,6 +185,7 @@ export const Yard: FC = () => {
       }
       if (liveTrain(projectRef.current).length === 0) {
         say("Build a train first! HITCH some cars.");
+        EventBus.emit("point-at", "btn-add-to-train");
         return;
       }
       EventBus.emit("yard-depart");

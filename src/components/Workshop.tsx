@@ -84,7 +84,8 @@ export const Workshop: FC = () => {
   const sceneRef = useRef<WorkshopScene | null>(null);
   const [openTool, setOpenTool] = useState<string | null>(null);
   const [selectedLayer, setSelectedLayer] = useState<string | null>(null);
-  const [melodyFullPartId, setMelodyFullPartId] = useState<string | null>(null);
+  // The full car that last turned a sound away. A new object each time, so each try answers.
+  const [refusal, setRefusal] = useState<{ readonly partId: string } | null>(null);
 
   // Per-tool transient view state (the takes being shaped + status lines).
   const [voiceClipId, setVoiceClipId] = useState<string | null>(null);
@@ -274,10 +275,12 @@ export const Workshop: FC = () => {
 
   // Undo can remove the lane an open editor was pointing at.
   const activeTool = openTool === "melody-editor" && !toolModel.melody.active ? null : openTool;
-  const showMelodyFull = !activeTool && part.id === melodyFullPartId && layers.length >= VISIBLE_LANE_CAP;
+  const showCarFull = !activeTool && part.id === refusal?.partId && layers.length >= VISIBLE_LANE_CAP;
   useEffect(() => {
-    if (!showMelodyFull && melodyFullPartId) setMelodyFullPartId(null);
-  }, [showMelodyFull, melodyFullPartId]);
+    if (!refusal) return;
+    if (showCarFull) EventBus.emit("point-at", "workshop-control:btn-newcar");
+    else setRefusal(null);
+  }, [showCarFull, refusal]);
 
   const modelRef = useRef(model); modelRef.current = model;
   const toolModelRef = useRef(toolModel); toolModelRef.current = toolModel;
@@ -452,7 +455,7 @@ export const Workshop: FC = () => {
     const onAddMelody = (station: string): void => {
       const current = getProject();
       if (activeLayers(current).length >= VISIBLE_LANE_CAP) {
-        setMelodyFullPartId(activePart(current).id);
+        setRefusal({ partId: activePart(getProject()).id });
         return;
       }
       // The payload is the CHARACTER, and its synth is looked up — the violin's
@@ -675,6 +678,7 @@ export const Workshop: FC = () => {
       // closing on a recording that silently went nowhere.
       if (!activeLayers(getProject()).some((l) => l.id === id)) {
         setVoiceStatus("This car is full! Take a sound out, or make a new car.");
+        setRefusal({ partId: activePart(getProject()).id });
         return;
       }
       setOpenTool(null);
@@ -713,6 +717,7 @@ export const Workshop: FC = () => {
       }
       if (!activeLayers(getProject()).some((l) => l.id === id)) {
         setKeysStatus("This car is full! Take a sound out, or make a new car.");
+        setRefusal({ partId: activePart(getProject()).id });
         return;
       }
       setOpenTool(null);
@@ -779,6 +784,7 @@ export const Workshop: FC = () => {
       setMagicWave(wave);
       sound.setThereminWaveform(wave);
     };
+    let magicStartedAt = 0;
     const onMagicRecord = async (): Promise<void> => {
       const generation = magicGeneration.current;
       if (magicPhase.current === "idle") {
@@ -787,6 +793,7 @@ export const Workshop: FC = () => {
           await sound.startPerformanceRecording();
           if (generation !== magicGeneration.current) return;
           magicPhase.current = "recording";
+          magicStartedAt = performance.now();
           setMagicRecording(true);
           setMagicStatus("Recording… drag to play, then Stop!");
         } catch {
@@ -796,7 +803,7 @@ export const Workshop: FC = () => {
         }
         return;
       }
-      if (magicPhase.current !== "recording") return;
+      if (magicPhase.current !== "recording" || performance.now() - magicStartedAt < TAP_SETTLE_MS) return;
       magicPhase.current = "stopping";
       setMagicRecording(false);
       sound.thereminOff();
@@ -831,6 +838,7 @@ export const Workshop: FC = () => {
       // nowhere (roadmap "Full-car feedback", the Magic Pad was the one left).
       if (!activeLayers(getProject()).some((l) => l.id === id)) {
         setMagicStatus("This car is full! Take a sound out, or make a new car.");
+        setRefusal({ partId: activePart(getProject()).id });
         return;
       }
       setOpenTool(null);
@@ -874,7 +882,7 @@ export const Workshop: FC = () => {
   return (
     <div style={VIEW_OVERLAY}>
       <PhaserScene scene={WorkshopScene} onSceneReady={handleSceneReady} />
-      {showMelodyFull && (
+      {showCarFull && (
         <SceneNotice>This car is full! Remove a track or start a new car.</SceneNotice>
       )}
     </div>

@@ -233,6 +233,7 @@ export class MelodyEditorPanel extends BaseToolPanel {
       this.draggingKnob = key;
       let done = false;
       const move = (mp: Phaser.Input.Pointer): void => {
+        if (mp.id !== p.id) return;
         const worldY = (mp.positionToCamera(this.scene.cameras.main) as Phaser.Math.Vector2).y;
         const v = Math.min(1, Math.max(0, startV + (startY - worldY) / 140));
         if (Math.abs(v - this.values[key]) > 0.01) {
@@ -251,7 +252,7 @@ export class MelodyEditorPanel extends BaseToolPanel {
         this.scene?.input?.off("gameout", cancel);
         if (commit) onRelease?.(this.values[key]);
       };
-      const onPointerUp = (): void => finish(true);
+      const onPointerUp = (up: Phaser.Input.Pointer): void => { if (up.id === p.id) finish(true); };
       const cancel = (): void => finish(false);
       this.cancelKnobDrag = cancel;
       this.scene.input.on("pointermove", move);

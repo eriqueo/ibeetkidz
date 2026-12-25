@@ -6,6 +6,10 @@ export async function tapNamedPhaserObject(page: Page, name: string): Promise<vo
   await page.mouse.click(point.x, point.y);
 }
 
+/** A second tap this soon, on something new in the same place, is taken for the end of a
+ *  double tap and ignored (`stray-tap.ts`). Wait as a child who meant it would. */
+export const betweenTaps = (page: Page): Promise<void> => page.waitForTimeout(600);
+
 /** Let the game draw. Phaser hit-tests against what its camera last drew, so a click on
  *  a panel that is open but not yet on screen, which no child could make, goes nowhere. */
 export async function gameHasDrawn(page: Page): Promise<void> {
@@ -21,7 +25,7 @@ export async function namedPhaserPoint(page: Page, name: string) {
     const scene = (window as any).__ibeetkidz_test__.getScene();
     const find = (objects: any[]): any => {
       for (const object of objects) {
-        if (object.name === objectName) return object;
+        if (object.name === objectName || object.getData?.("focusName") === objectName) return object;
         const nested = Array.isArray(object.list) ? find(object.list) : undefined;
         if (nested) return nested;
       }

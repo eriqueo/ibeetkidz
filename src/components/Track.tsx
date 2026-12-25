@@ -268,6 +268,8 @@ export const Track: FC = () => {
     const modeIntents = new TrackModeIntentCoordinator({
       isRideActive: () => engine.isPlaying && engine.playMode === "ride",
       hasTrain: () => liveTrain(projectRef.current).length > 0,
+      // UNDO can take the last car off while the Track is open. MAP leads to the Yard.
+      onNoTrain: () => EventBus.emit("point-at", "track-control:btn-nav-map"),
       startRide: () => engine.playRide(projectRef.current),
       commitMode,
       setPendingModes: (kinds) => v3Ref.current?.setModePending(kinds),

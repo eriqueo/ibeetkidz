@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { gameHasDrawn } from "./phaser-pixels.ts";
 
 // My Voice, as Eric asked for it (2026-10-05): "make the recording, then be
 // able to toggle on or off the effects, each toggle press plays it once so you
@@ -28,6 +29,7 @@ test("effects are on/off switches, two at most, and the take goes in the car one
     () => (window as any).__ibeetkidz_test__?.getScene()?.scene?.key === "WorkshopScene",
   );
   await emit(page, "workshop-open-tool", "record-voicefx");
+  await gameHasDrawn(page);
   await emit(page, "tool-voice-record", true);
   await page.waitForTimeout(1200);
   await emit(page, "tool-voice-record", false);

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
+  betweenTaps,
   screenshotNamedPhaserObject,
   namedPhaserPoint,
   tapMelodyCell,
@@ -295,6 +296,7 @@ for (const viewport of [
 
       await tapNamedPhaserObject(page, `workshop-tool:${tool}:done`);
       await expect.poll(() => activeTool(page)).toBeNull();
+      await betweenTaps(page);
     }
 
     await emit(page, "workshop-open-board");
@@ -346,6 +348,7 @@ test("the conductor's board reaches a recording already in the project through t
     .poll(() => page.evaluate(() => (window as any).__ibeetkidz_test__.getScene().boardVisible))
     .toBe(true);
 
+  await betweenTaps(page);
   await tapNamedPhaserObject(page, "workshop-board:sounds");
   await expect.poll(() => activeTool(page)).toBe("sound-pads");
   await expect
