@@ -12,6 +12,7 @@ import {
   type Box,
   type ToolModel,
 } from "./panel-chrome.ts";
+import { RecordLamp } from "./record-lamp.ts";
 
 const WAVES: { wave: ThereminWave; label: string; color: number }[] = [
   { wave: "triangle", label: "Soft", color: 0x3a6a8c },
@@ -90,6 +91,7 @@ export class MagicToolPanel extends BaseToolPanel {
   private hint!: Phaser.GameObjects.Text;
   private waveBtns: { wave: ThereminWave; btn: PanelButton; gfx: Phaser.GameObjects.Graphics }[] = [];
   private recordBtn!: PanelButton;
+  private lamp!: RecordLamp;
   private pending = false;
   /** The finger playing the pad. Others may rest on the screen or press buttons. */
   private finger: Phaser.Input.Pointer | null = null;
@@ -137,6 +139,7 @@ export class MagicToolPanel extends BaseToolPanel {
     });
     this.recordBtn = new PanelButton(this.scene, "RECORD", () => EventBus.emit("tool-magic-record"), 0x7a2540);
     this.recordBtn.setMinHit(MIN_TOUCH_PX);
+    this.lamp = new RecordLamp(this.scene, this.recordBtn);
     this.add([this.zone, this.dot, this.hint, ...this.waveBtns.map((w) => w.btn.container), this.recordBtn.container]);
   }
 
@@ -174,6 +177,7 @@ export class MagicToolPanel extends BaseToolPanel {
     this.hint.setPosition(this.zoneBox.x + this.zoneBox.w / 2, this.zoneBox.y + this.zoneBox.h / 2).setFontSize(Math.max(9, i.h * 0.03));
     this.dot.setRadius(Math.max(6, i.w * 0.012));
     this.recordBtn.place(rec, Math.max(10, rec.h * 0.28));
+    this.lamp.place(rec);
   }
 
   apply(model: ToolModel): void {
@@ -181,6 +185,7 @@ export class MagicToolPanel extends BaseToolPanel {
     this.activeWave = m.wave;
     this.recordBtn.setText(m.recording ? "STOP" : "RECORD");
     this.recordBtn.setFill(m.recording ? 0xb03050 : 0x7a2540);
+    this.lamp.setOn(m.recording);
     this.hint.setText(m.status);
     this.waveBtns.forEach(({ wave, btn }) => btn.setLatched(wave === m.wave));
     this.pending = m.hasClip && !m.onHome;

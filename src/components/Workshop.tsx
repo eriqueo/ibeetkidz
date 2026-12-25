@@ -779,6 +779,7 @@ export const Workshop: FC = () => {
       setMagicWave(wave);
       sound.setThereminWaveform(wave);
     };
+    let magicStartedAt = 0;
     const onMagicRecord = async (): Promise<void> => {
       const generation = magicGeneration.current;
       if (magicPhase.current === "idle") {
@@ -787,6 +788,7 @@ export const Workshop: FC = () => {
           await sound.startPerformanceRecording();
           if (generation !== magicGeneration.current) return;
           magicPhase.current = "recording";
+          magicStartedAt = performance.now();
           setMagicRecording(true);
           setMagicStatus("Recording… drag to play, then Stop!");
         } catch {
@@ -796,7 +798,7 @@ export const Workshop: FC = () => {
         }
         return;
       }
-      if (magicPhase.current !== "recording") return;
+      if (magicPhase.current !== "recording" || performance.now() - magicStartedAt < TAP_SETTLE_MS) return;
       magicPhase.current = "stopping";
       setMagicRecording(false);
       sound.thereminOff();
