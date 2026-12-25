@@ -31,15 +31,23 @@ async function go(page: Page, view: string, key: string): Promise<void> {
 const onScreen = (page: Page, key: string) =>
   page.waitForFunction((k) => (window as any).__ibeetkidz_test__?.getScene()?.scene?.key === k, key);
 
-async function tap(page: Page, name: string, times = 1): Promise<void> {
-  const at = { ...await namedPhaserPoint(page, name), id: 1 };
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** Taps by the clock, as a finger does. Waiting for the page to answer each touch would
+ *  stretch a double tap past the app's limit whenever the test machine is slow. */
+async function tapAt(at: Finger, times = 1, gapMs = 120): Promise<void> {
+  const sent: Promise<unknown>[] = [];
   for (let i = 0; i < times; i++) {
-    if (i > 0) await page.waitForTimeout(120);
-    await touch("touchStart", [at]);
-    await page.waitForTimeout(60);
-    await touch("touchEnd", []);
+    if (i > 0) await sleep(gapMs);
+    sent.push(touch("touchStart", [at]));
+    await sleep(60);
+    sent.push(touch("touchEnd", []));
   }
+  await Promise.all(sent);
 }
+
+const tap = async (page: Page, name: string, times = 1): Promise<void> =>
+  tapAt({ ...await namedPhaserPoint(page, name), id: 1 }, times);
 
 const emit = (page: Page, ...args: unknown[]) =>
   page.evaluate((a) => (window as any).__ibeetkidz_test__.emit(...a), args);
@@ -191,12 +199,7 @@ test("a double tap on the Magic Pad's RECORD keeps recording", async ({ page }) 
   await emit(page, "workshop-open-tool", "theremin-xy");
   await expect.poll(() => openTool(page)).toBe("theremin-xy");
   const button = await recordButton(page, "theremin-xy");
-  for (let i = 0; i < 2; i++) {
-    await touch("touchStart", [button]);
-    await page.waitForTimeout(60);
-    await touch("touchEnd", []);
-    await page.waitForTimeout(150);
-  }
+  await tapAt(button, 2, 150);
   await page.waitForTimeout(300);
   expect(await page.evaluate(() =>
     !!(window as any).__ibeetkidz_test__.getScene().toolPanels["theremin-xy"].lamp.blink)).toBe(true);
