@@ -3,6 +3,7 @@ import Phaser from "phaser";
 import { EventBus } from "../EventBus.ts";
 import { MELODY_ROWS } from "../../core/scale.ts";
 import type { EffectId } from "../../core/types.ts";
+import { bindHold } from "../press.ts";
 import {
   BaseToolPanel,
   FONT,
@@ -79,10 +80,7 @@ export class VoiceToolPanel extends BaseToolPanel {
   protected buildContent(): void {
     this.mountPlate("panel-voice");
     this.recordBtn = new PanelButton(this.scene, "RECORD", () => {}, 0x7a2540);
-    this.recordBtn.container
-      .on("pointerdown", () => EventBus.emit("tool-voice-record", true))
-      .on("pointerup", () => EventBus.emit("tool-voice-record", false))
-      .on("pointerout", () => EventBus.emit("tool-voice-record", false));
+    bindHold(this.recordBtn.container, (down) => EventBus.emit("tool-voice-record", down));
     this.lamp = new RecordLamp(this.scene, this.recordBtn);
     this.status = this.scene.add.text(0, 0, "", { fontFamily: FONT, fontSize: "10px", color: this.plateImg ? TEXT : INK, align: "center" }).setOrigin(0.5);
     this.fxBtns = FX_TILES.map((t) => ({
@@ -164,10 +162,7 @@ export class VoiceKeysToolPanel extends BaseToolPanel {
   protected buildContent(): void {
     this.mountPlate("panel-keys");
     this.recordBtn = new PanelButton(this.scene, "SING", () => {}, 0x7a6a25);
-    this.recordBtn.container
-      .on("pointerdown", () => EventBus.emit("tool-keys-record", true))
-      .on("pointerup", () => EventBus.emit("tool-keys-record", false))
-      .on("pointerout", () => EventBus.emit("tool-keys-record", false));
+    bindHold(this.recordBtn.container, (down) => EventBus.emit("tool-keys-record", down));
     this.lamp = new RecordLamp(this.scene, this.recordBtn);
     this.status = this.scene.add.text(0, 0, "", { fontFamily: FONT, fontSize: "10px", color: this.plateImg ? TEXT : INK, align: "center" }).setOrigin(0.5);
     this.keys = Array.from({ length: MELODY_ROWS }, (_, row) =>

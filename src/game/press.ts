@@ -40,3 +40,21 @@ export function bindRelease(
   });
   return cancel;
 }
+
+/** Report one pointer's press and release on `hit`. A second finger is ignored until the
+ *  first lifts; one whose release never arrived gives way to the next press. */
+export function bindHold(hit: Phaser.Events.EventEmitter, onHold: (down: boolean) => void): void {
+  let owner: Phaser.Input.Pointer | null = null;
+  hit.on("pointerdown", (pointer: Phaser.Input.Pointer = FALLBACK_POINTER) => {
+    if (owner && owner !== pointer && owner.isDown) return;
+    owner = pointer;
+    onHold(true);
+  });
+  const release = (pointer: Phaser.Input.Pointer = FALLBACK_POINTER) => {
+    if (pointer !== owner) return;
+    owner = null;
+    onHold(false);
+  };
+  hit.on("pointerup", release);
+  hit.on("pointerout", release);
+}

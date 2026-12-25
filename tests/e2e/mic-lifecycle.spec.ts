@@ -158,3 +158,88 @@ test("a recording left by closing the panel cannot cut the next one short", asyn
   await page.waitForTimeout(Math.max(0, tapped + 11_000 - Date.now()));
   expect(await trackState(page, 1)).toBe("live");
 });
+
+const send = (page: Page, event: string, ...args: unknown[]) =>
+  page.evaluate(
+    ([name, rest]) => (window as any).__ibeetkidz_test__.emit(name, ...(rest as unknown[])),
+    [event, args] as const,
+  );
+const tapRecord = async (page: Page) => {
+  await send(page, "tool-voice-record", true);
+  await send(page, "tool-voice-record", false);
+};
+const liveMics = (page: Page) =>
+  page.evaluate(
+    () => window.__ibkMicAudit!.streams.filter((s) => s.getAudioTracks()[0]!.readyState === "live").length,
+  );
+
+test("putting a voice in the car turns the mic off", async ({ page }) => {
+  await instrumentMic(page);
+  await boot(page);
+  await go(page, "workshop", "WorkshopScene");
+  await send(page, "workshop-open-tool", "record-voicefx");
+  await tapRecord(page);
+  await expect.poll(() => liveMics(page)).toBe(1);
+  await page.waitForTimeout(700);
+  await tapRecord(page);
+  await expect.poll(() => recordingClipCount(page)).toBe(1);
+
+  await tapRecord(page);
+  await expect.poll(() => liveMics(page)).toBe(1);
+  await send(page, "tool-voice-send");
+  await expect.poll(() => liveMics(page)).toBe(0);
+  // And the panel does not claim to be recording when it is opened again.
+  await send(page, "workshop-open-tool", "record-voicefx");
+  await expect.poll(async () => (await voicePanel(page)).status).not.toContain("Recording");
+});
+
+test("tapping stop and record in a flurry keeps every take and leaves no mic on", async ({ page }) => {
+  await instrumentMic(page);
+  await boot(page);
+  await go(page, "workshop", "WorkshopScene");
+  await send(page, "workshop-open-tool", "record-voicefx");
+  for (let take = 1; take <= 3; take++) {
+    await expect.poll(async () => {
+      await page.waitForTimeout(100);
+      if ((await liveMics(page)) === 0) await tapRecord(page);
+      return liveMics(page);
+    }).toBe(1);
+    await page.waitForTimeout(700);
+    // Stop, and at once tap again: the take being saved must not be disturbed.
+    await page.evaluate(() => {
+      const emit = (window as any).__ibeetkidz_test__.emit;
+      for (let i = 0; i < 3; i++) {
+        emit("tool-voice-record", true);
+        emit("tool-voice-record", false);
+      }
+    });
+    await expect.poll(() => recordingClipCount(page)).toBe(take);
+  }
+  await go(page, "map", "MapScene");
+  await expect.poll(() => liveMics(page)).toBe(0);
+});
+
+test("a slow mic from a closed panel does not disturb the next recording", async ({ page }) => {
+  await instrumentMic(page);
+  await boot(page);
+  await go(page, "workshop", "WorkshopScene");
+  await send(page, "workshop-open-tool", "record-voicefx");
+  await page.evaluate(() => { window.__ibkMicAudit!.delayMs = 600; });
+  await tapRecord(page);
+  await page.waitForTimeout(100);
+  await page.keyboard.press("Escape");
+  await expect.poll(() => page.evaluate(() =>
+    (window as any).__ibeetkidz_test__.getScene().activeToolId,
+  )).toBeNull();
+  await page.evaluate(() => { window.__ibkMicAudit!.delayMs = 1200; });
+  await send(page, "workshop-open-tool", "record-voicefx");
+  await send(page, "tool-voice-record", true);
+  // The first mic opens now, the second only later.
+  await page.waitForFunction(() => window.__ibkMicAudit!.streams.length === 1);
+  await page.waitForTimeout(100);
+  await send(page, "tool-voice-record", false);
+  await expect.poll(async () => (await voicePanel(page)).status).toBe("Recording… tap again to stop!");
+  expect(await liveMics(page)).toBe(1);
+  await go(page, "map", "MapScene");
+  await expect.poll(() => liveMics(page)).toBe(0);
+});
