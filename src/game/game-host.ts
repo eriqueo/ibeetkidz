@@ -17,6 +17,7 @@
 import Phaser from "phaser";
 import { attachFocusNavigator, type FocusController, type FocusState } from "./input/focus-navigator.ts";
 import { startGame } from "./main.ts";
+import { attachPointingArrow } from "./pointing-arrow.ts";
 import { attachStrayTapGuard } from "./stray-tap-guard.ts";
 import { SceneSwitch, type SceneClass, type SceneSwapper } from "./scene-switch.ts";
 
@@ -53,7 +54,7 @@ export function ensureGame(parent: HTMLElement): Phaser.Game {
   hub = new SceneSwitch(swapper);
   const ready = hub;
   focus = attachFocusNavigator(created);
-  detach = [attachStrayTapGuard(created)];
+  detach = [attachStrayTapGuard(created), attachPointingArrow(created)];
   // Phaser boots asynchronously; until READY the SceneManager only queues.
   created.events.once(Phaser.Core.Events.READY, () => ready.markReady());
   return game;

@@ -59,6 +59,8 @@ export interface EventMap {
   "yard-nav": [view: AppView];
   // Tiled hit -> React (Track): travel to another view.
   "track-nav": [view: AppView];
+  // A tap that cannot do anything yet: bounce an arrow at this control instead.
+  "point-at": [controlName: string];
   // Phaser -> React (Track): a car on the oval was tapped — toggle its tarp
   // (mute). The payload is the train slot's instanceId.
   "track-car-mute-toggled": [instanceId: string];

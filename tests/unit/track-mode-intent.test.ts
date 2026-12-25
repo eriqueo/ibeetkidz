@@ -27,6 +27,7 @@ function harness(overrides: Partial<TrackModeIntentPorts> = {}) {
   const ports: TrackModeIntentPorts = {
     isRideActive: () => riding,
     hasTrain: () => train,
+    onNoTrain: vi.fn(),
     startRide: vi.fn(() => coldStart.promise),
     commitMode: vi.fn(),
     setPendingModes: vi.fn((kinds) => pending.push([...kinds])),
@@ -130,6 +131,7 @@ describe("Track mode compound intent", () => {
     expect(h.ports.startRide).not.toHaveBeenCalled();
     expect(h.ports.commitMode).not.toHaveBeenCalled();
     expect(h.coordinator.pendingModes).toEqual([]);
+    expect(h.ports.onNoTrain).toHaveBeenCalledTimes(2); // each tap gets an answer
   });
 
   it("clears pending work on STOP or unmount and ignores a late start", async () => {
