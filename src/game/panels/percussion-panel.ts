@@ -66,7 +66,8 @@ export class PercussionToolPanel extends BaseToolPanel {
   private rowKey = "";
   private addButtons: PanelButton[] = [];
   private hint!: Phaser.GameObjects.Text;
-  private paintTo: boolean | null = null;
+  /** The finger painting steps, and whether it is turning them on or off. */
+  private paint: { readonly finger: Phaser.Input.Pointer; readonly to: boolean } | null = null;
 
   constructor(scene: Phaser.Scene) { super(scene, "beat-grid", "Drums"); }
 
@@ -89,7 +90,9 @@ export class PercussionToolPanel extends BaseToolPanel {
       this.add(btn.container);
       return btn;
     });
-    this.scene.input.on("pointerup", () => { this.paintTo = null; });
+    this.scene.input.on("pointerup", (p: Phaser.Input.Pointer) => {
+      if (p === this.paint?.finger) this.paint = null;
+    });
   }
 
   private rebuildRows(model: ToolModel): void {
@@ -147,12 +150,13 @@ export class PercussionToolPanel extends BaseToolPanel {
           );
           EventBus.emit("workshop-cell-toggled", { layerId: view.id, stepIndex: step, on: to });
         };
-        cell.on("pointerdown", () => {
-          this.paintTo = !view.on[step];
-          paint(this.paintTo);
+        cell.on("pointerdown", (finger: Phaser.Input.Pointer) => {
+          const to = !view.on[step];
+          this.paint = { finger, to };
+          paint(to);
         });
-        cell.on("pointerover", () => {
-          if (this.paintTo !== null) paint(this.paintTo);
+        cell.on("pointerover", (finger: Phaser.Input.Pointer) => {
+          if (finger === this.paint?.finger) paint(this.paint.to);
         });
         this.add(cell);
         cells.push(cell);

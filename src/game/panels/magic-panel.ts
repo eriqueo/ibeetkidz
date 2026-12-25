@@ -91,7 +91,8 @@ export class MagicToolPanel extends BaseToolPanel {
   private waveBtns: { wave: ThereminWave; btn: PanelButton; gfx: Phaser.GameObjects.Graphics }[] = [];
   private recordBtn!: PanelButton;
   private pending = false;
-  private dragging = false;
+  /** The finger playing the pad. Others may rest on the screen or press buttons. */
+  private finger: Phaser.Input.Pointer | null = null;
   private zoneBox: Box = { x: 0, y: 0, w: 0, h: 0 };
   private cursorX = 0.5;
   private cursorY = 0.5;
@@ -110,11 +111,15 @@ export class MagicToolPanel extends BaseToolPanel {
       .setData("focusXyPad", this);
     this.dot = this.scene.add.circle(0, 0, 10, 0xffd166).setVisible(false);
     this.hint = this.scene.add.text(0, 0, "Drag your finger to play!", { fontFamily: FONT, fontSize: "10px", color: TEXT, align: "center" }).setOrigin(0.5);
-    this.zone.on("pointerdown", (p: Phaser.Input.Pointer) => { this.dragging = true; this.emitPointer("down", p); });
-    this.scene.input.on("pointermove", (p: Phaser.Input.Pointer) => { if (this.dragging && this.visible) this.emitPointer("move", p); });
-    this.scene.input.on("pointerup", () => {
-      if (!this.dragging) return;
-      this.dragging = false;
+    this.zone.on("pointerdown", (p: Phaser.Input.Pointer) => {
+      if (this.finger && this.finger !== p && this.finger.isDown) return;
+      this.finger = p;
+      this.emitPointer("down", p);
+    });
+    this.scene.input.on("pointermove", (p: Phaser.Input.Pointer) => { if (p === this.finger && this.visible) this.emitPointer("move", p); });
+    this.scene.input.on("pointerup", (p: Phaser.Input.Pointer) => {
+      if (p !== this.finger) return;
+      this.finger = null;
       this.dot.setVisible(false);
       EventBus.emit("tool-magic-pointer", "up", 0, 0);
     });
@@ -187,8 +192,8 @@ export class MagicToolPanel extends BaseToolPanel {
       this.dot.setVisible(false);
       EventBus.emit("tool-magic-pointer", "up", this.cursorX, this.cursorY);
     }
-    if (!value && this.dragging) {
-      this.dragging = false;
+    if (!value && this.finger) {
+      this.finger = null;
       this.dot.setVisible(false);
       EventBus.emit("tool-magic-pointer", "up", 0, 0);
     }

@@ -12,7 +12,8 @@ const FALLBACK_POINTER = {} as Phaser.Input.Pointer;
 
 /**
  * Arm on `pointerdown`, cancel on `pointerout` or `wasCanceled`, and fire `onPress`
- * only when the same pointer releases inside `hit`. Phaser-runtime-free so pure
+ * only when the same pointer releases inside `hit`. A second finger waits for the first;
+ * a press whose release never arrived gives way. Phaser-runtime-free so pure
  * adapters like `TiledSceneAdapter` stay headless-testable.
  */
 export function bindRelease(
@@ -26,7 +27,7 @@ export function bindRelease(
     feedback?.(false);
   };
   hit.on("pointerdown", (pointer: Phaser.Input.Pointer = FALLBACK_POINTER) => {
-    if (owner) return;
+    if (owner && owner !== pointer && owner.isDown) return;
     owner = pointer;
     feedback?.(true);
   });

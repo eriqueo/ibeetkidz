@@ -28,6 +28,9 @@ export function startGame(parent: HTMLElement): Phaser.Game {
       avoidDuplicateImageUploads(game);
       configureDrawingBuffer(game, () => window.devicePixelRatio);
     } },
+    // Phaser hears one finger by default and ignores the rest, so a palm resting on
+    // the tablet would deaden every control. Nine is every finger it can hear.
+    input: { activePointers: 9 },
     scale: {
       // FIT a fixed 16:9 design resolution into the container, letterboxing and
       // centring so the whole scene stays on-screen (and fills mobile viewports

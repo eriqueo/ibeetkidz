@@ -927,18 +927,21 @@ export class TrackV3Scene extends Phaser.Scene {
     // design pixels, so every reading goes through the camera.
     const designX = (p: Phaser.Input.Pointer): number =>
       this.cameras.main.getWorldPoint(p.x, p.y).x;
+    let finger: Phaser.Input.Pointer | null = null;
     hit.on("pointerdown", (p: Phaser.Input.Pointer) => {
+      if (this.speedDragging && finger !== p && finger?.isDown) return;
+      finger = p;
       this.speedDragging = true;
       pending = bpmAtX(designX(p), rail);
       show(pending);
     });
     const move = (p: Phaser.Input.Pointer): void => {
-      if (!this.speedDragging) return;
+      if (!this.speedDragging || p !== finger) return;
       pending = bpmAtX(designX(p), rail);
       show(pending);
     };
-    const release = (): void => {
-      if (!this.speedDragging) return;
+    const release = (p: Phaser.Input.Pointer): void => {
+      if (!this.speedDragging || p !== finger) return;
       this.speedDragging = false;
       if (pending !== this.committedTempo) EventBus.emit("tempo-set", pending);
     };
