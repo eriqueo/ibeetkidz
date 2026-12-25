@@ -193,6 +193,8 @@ export interface EventMap {
   "tool-closed": [];
   // My Voice: hold-to-record (down = true, release = false).
   "tool-voice-record": [start: boolean];
+  // My Voice: DONE during a take ends it, so the child hears it before it is put away.
+  "tool-voice-stop": [];
   // My Voice: a funny-effect switch was tapped (on → off, off → on).
   "tool-voice-fx": [effectId: EffectId];
   // My Voice: hear the take once, wearing whichever effects are on.
@@ -203,6 +205,8 @@ export interface EventMap {
   "tool-voice-send": [];
   // Voice Keys: hold-to-sing (down = true, release = false).
   "tool-keys-record": [start: boolean];
+  // Voice Keys: DONE during a take, as for My Voice.
+  "tool-keys-stop": [];
   // Voice Keys: an in-scale key was tapped (scale degree / row).
   "tool-keys-audition": [row: number];
   // Voice Keys: send the take to the car as a melody lane.

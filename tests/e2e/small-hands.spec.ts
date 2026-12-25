@@ -240,3 +240,53 @@ for (const tool of ["record-voicefx", "theremin-xy"]) {
     expect(await laneIds(page)).not.toContain(refused);
   });
 }
+
+for (const tool of ["record-voicefx", "voice-keys", "theremin-xy"]) {
+  test(`DONE during a ${tool} recording keeps it: the first stops it, the next puts it in the car`, async ({ page }) => {
+    await boot(page);
+    await go(page, "workshop", "WorkshopScene");
+    await emit(page, "workshop-open-tool", tool);
+    await expect.poll(() => openTool(page)).toBe(tool);
+    const button = await recordButton(page, tool);
+    const lamp = () => page.evaluate((t) =>
+      !!(window as any).__ibeetkidz_test__.getScene().toolPanels[t].lamp.blink, tool);
+    const clips = async () => Object.keys((await project(page)).clips);
+    const before = await clips();
+    await touch("touchStart", [button]);
+    await page.waitForTimeout(100);
+    await touch("touchEnd", []);
+    await expect.poll(lamp).toBe(true);
+    await page.waitForTimeout(900);
+
+    const done = `workshop-tool:${tool}:done`;
+    await tap(page, done);
+    await expect.poll(async () => (await clips()).length).toBe(before.length + 1);
+    expect(await openTool(page)).toBe(tool);
+    const kept = (await clips()).find((id) => !before.includes(id))!;
+    await expect.poll(async () => {
+      await tap(page, done);
+      return openTool(page);
+    }).toBeNull();
+    expect(await laneIds(page)).toContain(kept);
+  });
+}
+
+test("a double tap on DONE during a recording still keeps it", async ({ page }) => {
+  await boot(page);
+  await go(page, "workshop", "WorkshopScene");
+  await emit(page, "workshop-open-tool", "record-voicefx");
+  await expect.poll(() => openTool(page)).toBe("record-voicefx");
+  const before = Object.keys((await project(page)).clips).length;
+  const button = await recordButton(page, "record-voicefx");
+  await touch("touchStart", [button]);
+  await page.waitForTimeout(1000); // held, not tapped
+  const done = { ...await namedPhaserPoint(page, "workshop-tool:record-voicefx:done"), id: 2 };
+  for (let i = 0; i < 2; i++) {
+    await touch("touchStart", [button, done]);
+    await page.waitForTimeout(60);
+    await touch("touchEnd", [done]);
+    await page.waitForTimeout(100);
+  }
+  await touch("touchEnd", []);
+  await expect.poll(async () => Object.keys((await project(page)).clips).length).toBe(before + 1);
+});

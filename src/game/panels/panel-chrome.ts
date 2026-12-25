@@ -47,6 +47,8 @@ export function fullToolBox(sw: number, sh: number): Box {
 
 /** What every tool panel needs to render, pushed from React on each change. */
 export interface ToolModel {
+  /** A take is running or being stored: DONE ends it and leaves the panel open. */
+  readonly taking: boolean;
   readonly voice: { recording: boolean; hasClip: boolean; status: string; effects: readonly EffectId[]; onHome: boolean };
   readonly keys: { recording: boolean; hasClip: boolean; status: string; keyLabels: readonly string[]; onHome: boolean };
   readonly pads: readonly {

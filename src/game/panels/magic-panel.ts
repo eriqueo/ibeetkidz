@@ -93,6 +93,7 @@ export class MagicToolPanel extends BaseToolPanel {
   private recordBtn!: PanelButton;
   private lamp!: RecordLamp;
   private pending = false;
+  private taking = false;
   /** The finger playing the pad. Others may rest on the screen or press buttons. */
   private finger: Phaser.Input.Pointer | null = null;
   private zoneBox: Box = { x: 0, y: 0, w: 0, h: 0 };
@@ -144,6 +145,10 @@ export class MagicToolPanel extends BaseToolPanel {
   }
 
   protected override onDone(): void {
+    if (this.taking) {
+      EventBus.emit("tool-magic-record");
+      return;
+    }
     if (this.pending) EventBus.emit("tool-magic-send");
     EventBus.emit("tool-closed");
   }
@@ -189,6 +194,7 @@ export class MagicToolPanel extends BaseToolPanel {
     this.hint.setText(m.status);
     this.waveBtns.forEach(({ wave, btn }) => btn.setLatched(wave === m.wave));
     this.pending = m.hasClip && !m.onHome;
+    this.taking = model.taking;
   }
 
   override setVisible(value: boolean): this {

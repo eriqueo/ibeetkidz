@@ -48,6 +48,7 @@ export class VoiceToolPanel extends BaseToolPanel {
   private playBtn!: PanelButton;
   private sendBtn!: PanelButton;
   private pending = false;
+  private taking = false;
 
   constructor(scene: Phaser.Scene) { super(scene, "record-voicefx", "My Voice"); }
 
@@ -109,10 +110,16 @@ export class VoiceToolPanel extends BaseToolPanel {
     this.sendBtn.setVisible(v.hasClip);
     this.sendBtn.setEnabled(!v.onHome);
     this.pending = v.hasClip && !v.onHome;
+    this.taking = model.taking;
   }
 
-  /** DONE keeps the recording, as on every other panel. */
+  /** DONE keeps the recording, as on every other panel. While one is running it stops
+   *  it first, so the child hears it; the next DONE puts it in the car. */
   protected override onDone(): void {
+    if (this.taking) {
+      EventBus.emit("tool-voice-stop");
+      return;
+    }
     if (this.pending) EventBus.emit("tool-voice-send");
     EventBus.emit("tool-closed");
   }
@@ -137,6 +144,7 @@ export class VoiceKeysToolPanel extends BaseToolPanel {
   private status!: Phaser.GameObjects.Text;
   private keys: PanelButton[] = [];
   private pending = false;
+  private taking = false;
 
   constructor(scene: Phaser.Scene) { super(scene, "voice-keys", "Voice Keys"); }
 
@@ -152,6 +160,10 @@ export class VoiceKeysToolPanel extends BaseToolPanel {
   }
 
   protected override onDone(): void {
+    if (this.taking) {
+      EventBus.emit("tool-keys-stop");
+      return;
+    }
     if (this.pending) EventBus.emit("tool-keys-send");
     EventBus.emit("tool-closed");
   }
@@ -182,5 +194,6 @@ export class VoiceKeysToolPanel extends BaseToolPanel {
       key.setText(k.keyLabels[idx] ?? "");
     });
     this.pending = k.hasClip && !k.onHome;
+    this.taking = model.taking;
   }
 }

@@ -111,6 +111,8 @@ export const Workshop: FC = () => {
   const micPhase = useRef<HoldPhase>("idle");
   const micTake = useRef(0);
   const [micOpen, setMicOpen] = useState(false);
+  // A take is running or being stored, on any recorder. Closing now would lose it.
+  const [taking, setTaking] = useState(false);
 
   const liveries = useMemo(() => carLiveries(project.parts), [project.parts]);
 
@@ -252,6 +254,7 @@ export const Workshop: FC = () => {
     const melodyCells = Array.from({ length: MELODY_ROWS }, (_, degree) =>
       Array.from({ length: STEP_COUNT }, (_, step) => editLayer?.notes[step]?.some((n) => n.row === degree) ?? false));
     return {
+      taking,
       voice: { recording: micOpen, hasClip: has(voiceClipId), status: voiceStatus, effects: voiceClipId ? (project.clips[voiceClipId]?.effects.map((e) => e.id) ?? []) : [], onHome: onHome(voiceClipId) },
       keys: { recording: micOpen, hasClip: has(keysClipId), status: keysStatus, keyLabels, onHome: onHome(keysClipId) },
       pads,
@@ -271,7 +274,7 @@ export const Workshop: FC = () => {
         volume: editLayer?.volume ?? 1,
       },
     };
-  }, [project, layers, voiceClipId, voiceStatus, keysClipId, keysStatus, magicClipId, magicRecording, magicWave, magicStatus, editMelodyId, micOpen]);
+  }, [project, layers, voiceClipId, voiceStatus, keysClipId, keysStatus, magicClipId, magicRecording, magicWave, magicStatus, editMelodyId, micOpen, taking]);
 
   // Undo can remove the lane an open editor was pointing at.
   const activeTool = openTool === "melody-editor" && !toolModel.melody.active ? null : openTool;
@@ -316,6 +319,7 @@ export const Workshop: FC = () => {
     return () => {
       sound.thereminOff();
       abandonTake();
+      setTaking(false);
       if (activeTool === "theremin-xy") {
         magicGeneration.current = generation + 1;
         magicPhase.current = "idle";
@@ -566,17 +570,23 @@ export const Workshop: FC = () => {
         setMicOpen(false);
         try { onFinish(await sound.stopRecording()); } catch (err) { console.warn("mic take was unusable", err); setStatus("Oops, I missed that! Try again."); }
         phase.current = "idle";
+        setTaking(false);
       };
       const latch = (): void => {
         const take = micTake.current;
         phase.current = "latched";
+        setTaking(true);
         latchedAt = performance.now();
         setStatus("Recording… tap again to stop!");
         window.setTimeout(() => {
           if (take === micTake.current && phase.current === "latched") void finish();
         }, TAP_TAKE_MS);
       };
-      return async (down: boolean): Promise<void> => {
+      /** DONE during a take: end it now, whichever way it was started. */
+      const stop = (): void => {
+        if (phase.current === "latched" || phase.current === "recording") void finish();
+      };
+      const press = async (down: boolean): Promise<void> => {
         if (!down) {
           if (phase.current === "opening") phase.current = "tapped";
           else if (phase.current === "recording") {
@@ -614,12 +624,16 @@ export const Workshop: FC = () => {
         if (take !== micTake.current) return;
         const now = phase.current as HoldPhase;
         if (now === "tapped") latch();
-        else if (now === "opening") phase.current = "recording";
+        else if (now === "opening") {
+          phase.current = "recording";
+          setTaking(true);
+        }
       };
+      return { press, stop };
     };
 
     // My Voice ─────────────────────────────────────────────
-    const onVoiceRecord = holdRecord(
+    const voiceTake = holdRecord(
       setVoiceStatus,
       "Recording… let go to stop!",
       "No mic? No problem — try the Sound Pads!",
@@ -686,7 +700,7 @@ export const Workshop: FC = () => {
     };
 
     // Voice Keys ───────────────────────────────────────────
-    const onKeysRecord = holdRecord(
+    const keysTake = holdRecord(
       setKeysStatus,
       "Singing… let go to stop! (try one long 'aaah')",
       "No mic? Try the Magic Pad!",
@@ -795,6 +809,7 @@ export const Workshop: FC = () => {
           magicPhase.current = "recording";
           magicStartedAt = performance.now();
           setMagicRecording(true);
+          setTaking(true);
           setMagicStatus("Recording… drag to play, then Stop!");
         } catch {
           if (generation !== magicGeneration.current) return;
@@ -821,7 +836,10 @@ export const Workshop: FC = () => {
       } catch {
         if (generation === magicGeneration.current) setMagicStatus("Nothing captured — try again!");
       } finally {
-        if (generation === magicGeneration.current) magicPhase.current = "idle";
+        if (generation === magicGeneration.current) {
+          magicPhase.current = "idle";
+          setTaking(false);
+        }
       }
     };
     const onMagicSend = (): void => {
@@ -864,8 +882,8 @@ export const Workshop: FC = () => {
       ["tool-melody-twice-mode", onTwiceMode],
       ["tool-lane-wobble", onLaneWobble], ["tool-lane-crunch", onLaneCrunch],
       ["tool-lane-volume", onLaneVolume], ["tool-lane-volume-done", onLaneVolumeDone],
-      ["tool-voice-record", onVoiceRecord], ["tool-voice-fx", onVoiceFx], ["tool-voice-play", onVoicePlay], ["tool-voice-send", onVoiceSend],
-      ["tool-keys-record", onKeysRecord], ["tool-keys-audition", onKeysAudition], ["tool-keys-send", onKeysSend],
+      ["tool-voice-record", voiceTake.press], ["tool-voice-stop", voiceTake.stop], ["tool-voice-fx", onVoiceFx], ["tool-voice-play", onVoicePlay], ["tool-voice-send", onVoiceSend],
+      ["tool-keys-record", keysTake.press], ["tool-keys-stop", keysTake.stop], ["tool-keys-audition", onKeysAudition], ["tool-keys-send", onKeysSend],
       ["tool-pads-play", onPadsPlay],
       ["tool-magic-pointer", onMagicPointer], ["tool-magic-wave", onMagicWave],
       ["tool-magic-record", onMagicRecord], ["tool-magic-send", onMagicSend],
